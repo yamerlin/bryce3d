@@ -43,10 +43,6 @@ export function AboutDialog() {
           presets are included.
         </p>
         <p className="about__links">
-          <a href="https://github.com/at350/bryce3d" target="_blank" rel="noopener noreferrer">
-            Source code on GitHub
-          </a>
-          <span aria-hidden="true"> · </span>
           <a href="https://en.wikipedia.org/wiki/Bryce_(software)" target="_blank" rel="noopener noreferrer">
             Bryce on Wikipedia
           </a>

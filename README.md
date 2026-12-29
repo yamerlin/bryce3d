@@ -7,7 +7,7 @@ paint a surreal sky, hit **Render** and watch the picture resolve in Bryce's chu
 Everything runs in your browser: a WebGL2 ray tracer, a three.js wireframe editor and a React interface
 modeled on Bryce 4/5. No install, no backend, no account.
 
-**[Play in your browser](https://at350.github.io/bryce3d/)** · [Source](https://github.com/at350/bryce3d)
+**[Play in your browser](https://bryce3d.yannmerlin.fr/)** · [Source](https://github.com/yamerlin/bryce3d)
 
 ![Bryce 3D Web rendering a sunset over reflective water, mountains and chrome spheres](docs/preview.png)
 
@@ -71,8 +71,8 @@ uses a working copy: OK applies one undoable change, and Cancel discards it.
 The build uses a relative base path, so `dist/` works at the root of a domain (Vercel, Netlify) and under a
 sub-path (GitHub Pages).
 
-- **GitHub Pages**: push to `main`; `.github/workflows/deploy.yml` lints, tests, builds and publishes.
-  Enable Pages with "GitHub Actions" as the source in the repository settings.
+- **VPS (Nginx)**: push to `main`; `.github/workflows/deploy.yml` lints, tests, builds and uploads `dist/` over SCP.
+  Requires the `SSH_HOST`, `SSH_USER`, `SSH_PORT` and `SSH_PRIVATE_KEY` repository secrets.
 - **Vercel**: import the repository (framework preset: Vite) or run `vercel --prod`.
 
 ## Project layout

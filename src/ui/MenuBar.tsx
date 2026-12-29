@@ -104,7 +104,6 @@ function useMenus(): { id: string; label: string; items: MenuItem[] }[] {
       label: 'Links',
       items: [
         { label: 'Bryce on Wikipedia', onSelect: () => openLink('https://en.wikipedia.org/wiki/Bryce_(software)') },
-        { label: 'This Project on GitHub', onSelect: () => openLink('https://github.com/at350/bryce3d') },
       ],
     },
     {
