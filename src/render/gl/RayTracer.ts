@@ -11,6 +11,7 @@ import { ProgramSet } from './programs';
 import type { SceneGPU } from './SceneGPU';
 import { MeshCache } from './MeshCache';
 import { TerrainCache } from './TerrainCache';
+import { TextureCache } from './TextureCache';
 import { GpuTimer } from './timer';
 import { createNoiseTexture } from './noiseTexture';
 import { SKY_SLOT_COUNT } from '../skyParams';
@@ -28,7 +29,7 @@ export interface TraceUniforms {
   quality: Float32Array;
 }
 
-const TEX = { objects: 0, materials: 1, lights: 2, terrain: 3, noise: 4, mask: 5, mesh: 6 } as const;
+const TEX = { objects: 0, materials: 1, lights: 2, terrain: 3, noise: 4, mask: 5, mesh: 6, skins: 7, parts: 8 } as const;
 
 export class RayTracer {
   readonly canvas: HTMLCanvasElement;
@@ -36,6 +37,7 @@ export class RayTracer {
   timer!: GpuTimer;
   terrains!: TerrainCache;
   meshes!: MeshCache;
+  textures!: TextureCache;
   /** Accumulation format: RGBA32F when float blending is available, else RGBA16F. */
   readonly accumFormat: number;
   readonly maxSize: number;
@@ -102,6 +104,7 @@ export class RayTracer {
     this.noise = createNoiseTexture(gl);
     this.terrains = new TerrainCache(gl);
     this.meshes = new MeshCache(gl);
+    this.textures = new TextureCache(gl);
     this.timer = new GpuTimer(gl);
     this.vao = gl.createVertexArray();
     this.lost = false;
@@ -211,6 +214,10 @@ export class RayTracer {
     gl.bindTexture(gl.TEXTURE_3D, this.noise);
     gl.activeTexture(gl.TEXTURE0 + TEX.mesh);
     gl.bindTexture(gl.TEXTURE_2D, this.meshes.texture);
+    gl.activeTexture(gl.TEXTURE0 + TEX.skins);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.textures.texture);
+    gl.activeTexture(gl.TEXTURE0 + TEX.parts);
+    gl.bindTexture(gl.TEXTURE_2D, scene.parts);
     // Without a mask the unit holds a placeholder (it is never read), so no sampler's unit is empty.
     gl.activeTexture(gl.TEXTURE0 + TEX.mask);
     gl.bindTexture(gl.TEXTURE_2D, mask ? mask.tex : scene.objects);
@@ -220,6 +227,8 @@ export class RayTracer {
     gl.uniform1i(loc('uTerrain'), TEX.terrain);
     gl.uniform1i(loc('uNoise'), TEX.noise);
     gl.uniform1i(loc('uMesh'), TEX.mesh);
+    gl.uniform1i(loc('uSkins'), TEX.skins);
+    gl.uniform1i(loc('uParts'), TEX.parts);
     gl.uniform1i(loc('uMask'), TEX.mask);
     gl.uniform1i(loc('uMasked'), mask ? 1 : 0);
     gl.uniform1f(loc('uWeight'), blendAlpha ?? 1);
@@ -360,6 +369,7 @@ export class RayTracer {
     this.programs.dispose();
     this.terrains.dispose();
     this.meshes.dispose();
+    this.textures.dispose();
     this.timer.dispose();
     gl.deleteTexture(this.noise);
     gl.deleteVertexArray(this.vao);

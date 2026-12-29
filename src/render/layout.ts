@@ -12,6 +12,10 @@ export const MAX_LIGHTS = 16;
 export const MAX_OBJECT_ROWS = MAX_OBJECTS + MAX_LIGHTS;
 export const MAX_MATERIALS = MAX_OBJECTS;
 export const MAX_TERRAIN_LAYERS = 16;
+/** Colors of imported models: a PART_WIDTH-wide texture, one texel per part. */
+export const PART_WIDTH = 256;
+export const PART_ROWS = 64;
+export const MAX_PART_TEXELS = PART_WIDTH * PART_ROWS;
 
 /** Object record: header, world bounds, 3 rows of the world->object matrix, 3 param texels. */
 export const OBJ_TEXELS = 8;

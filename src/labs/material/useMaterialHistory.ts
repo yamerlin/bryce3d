@@ -25,6 +25,8 @@ export interface MaterialHistory {
   redo: () => void;
   canUndo: boolean;
   canRedo: boolean;
+  /** Whether the working copy is this material, or was edited from it. */
+  comesFrom: (m: Material) => boolean;
 }
 
 export function useMaterialHistory(init: () => Material): MaterialHistory {
@@ -69,7 +71,7 @@ export function useMaterialHistory(init: () => Material): MaterialHistory {
   }, []);
 
   return useMemo(
-    () => ({ material: state.present, update, begin, end, undo, redo, canUndo: state.past.length > 0, canRedo: state.future.length > 0 }),
+    () => ({ material: state.present, update, begin, end, undo, redo, canUndo: state.past.length > 0, canRedo: state.future.length > 0, comesFrom: (m: Material) => state.present === m || state.past.includes(m) }),
     [state, update, begin, end, undo, redo],
   );
 }

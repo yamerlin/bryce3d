@@ -1,6 +1,6 @@
 /**
  * Light stand-ins for the editor: heavy models are simplified (vertex clustering) for the
- * wireframe and for picking, so hovering a 500k-triangle model stays instant.
+ * wireframe and for picking, so hovering a million-triangle model stays instant.
  */
 import type { MeshData } from '@/core/types';
 

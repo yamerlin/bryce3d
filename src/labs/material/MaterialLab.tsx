@@ -6,7 +6,7 @@
  * middle, the A / B / C texture component editors on the right, presets along the bottom.
  */
 import { useCallback, useEffect, useState } from 'react';
-import { cloneMaterial, defaultMaterial } from '@/core/materialUtils';
+import { cloneMaterial, defaultMaterial, sameDiffuse } from '@/core/materialUtils';
 import { hasMaterial, isInfinitePlane, isTerrainLike } from '@/core/objects';
 import { getObject, useStore } from '@/core/store';
 import type { Material, ObjectType } from '@/core/types';
@@ -50,26 +50,34 @@ export function MaterialLab() {
   const targetId = useStore((s) => s.ui.labTarget);
   const [target] = useState(() => getObject(targetId));
   const history = useMaterialHistory(() => cloneMaterial(target?.material ?? defaultMaterial()));
-  const { material, update, undo, redo } = history;
+  const { material, update, undo, redo, comesFrom } = history;
   const [shape, setShape] = useState<PreviewShape>(() => initialShape(target?.type));
   const [selected, setSelected] = useState(0);
   const [presetId, setPresetId] = useState<string | null>(null);
+  /** The whole material picked last (preset, dice, paste), if any: more than an adjustment of the target's own. */
+  const [picked, setPicked] = useState<Material | null>(null);
 
   const close = useCallback(() => useStore.getState().closeLab(), []);
   const confirm = useCallback(() => {
     const s = useStore.getState();
     const ids = applyTargets();
     if (ids.length) {
-      s.setMaterial(ids, cloneMaterial(material));
-      s.showStatus(ids.length === 1 ? `Applied ${material.name}` : `Applied ${material.name} to ${ids.length} objects`);
+      // An imported model keeps its textures while only its shine, transparency... are adjusted.
+      const keepSkin = !(picked && comesFrom(picked)) && sameDiffuse(material, target?.material ?? defaultMaterial());
+      const skinned = s.scene.objects.some((o) => ids.includes(o.id) && o.skin?.enabled);
+      s.setMaterial(ids, cloneMaterial(material), { keepSkin });
+      const note = !skinned ? '' : keepSkin ? ' (model textures kept)' : ' (model textures off)';
+      s.showStatus((ids.length === 1 ? `Applied ${material.name}` : `Applied ${material.name} to ${ids.length} objects`) + note);
     }
     s.closeLab();
-  }, [material]);
+  }, [material, picked, comesFrom, target]);
 
   const load = useCallback(
     (m: Material, kind: string) => {
-      update(() => cloneMaterial(m), kind);
+      const copy = cloneMaterial(m);
+      update(() => copy, kind);
       setSelected(0);
+      setPicked(kind === 'revert' ? null : copy);
     },
     [update],
   );

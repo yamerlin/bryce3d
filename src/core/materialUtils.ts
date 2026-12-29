@@ -53,6 +53,15 @@ export function makeComponent(overrides: Partial<TextureComponent>): TextureComp
   };
 }
 
+/** Whether two materials give a surface the same diffuse color, whatever their other channels. */
+export function sameDiffuse(a: Material, b: Material): boolean {
+  const look = (m: Material) => {
+    const driver = m.drivers.diffuseColor ?? -1;
+    return JSON.stringify([m.diffuseColor, m.altitude ?? null, driver < 0 ? null : [driver, m.components]]);
+  };
+  return look(a) === look(b);
+}
+
 /** Deep copy (materials are plain data). */
 export function cloneMaterial(m: Material): Material {
   return {

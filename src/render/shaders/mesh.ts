@@ -1,8 +1,11 @@
 /** Ray / imported-model intersection: BVH traversal over the texels written by meshBvh.ts. */
+import { PART_WIDTH } from '../layout';
 import { MESH_STACK, MESH_TEX_WIDTH } from '../meshBvh';
 
 export const MESH_GLSL = /* glsl */ `
 uniform sampler2D uMesh;
+uniform sampler2D uParts;
+uniform sampler2DArray uSkins;
 
 vec4 meshFetch(int i) { return texelFetch(uMesh, ivec2(i % ${MESH_TEX_WIDTH}, i / ${MESH_TEX_WIDTH}), 0); }
 
@@ -14,10 +17,12 @@ vec3 meshNormal(float code) {
 }
 
 // n = geometric normal (from the winding), sn = interpolated shading normal on the same side.
+// tri = where on which triangle: two barycentric coordinates and its number.
 // anyHit stops at the first triangle found (shadow rays).
-float hitMesh(vec3 ro, vec3 rd, float tmin, float tmax, vec4 p0, bool anyHit, out vec3 n, out vec3 sn) {
+float hitMesh(vec3 ro, vec3 rd, float tmin, float tmax, vec4 p0, bool anyHit, out vec3 n, out vec3 sn, out vec3 tri) {
   n = vec3(0.0, 1.0, 0.0);
   sn = n;
+  tri = vec3(0.0);
   vec2 iv = boxHit(ro, rd, vec3(-1.0001), vec3(1.0001));
   float start = max(iv.x, tmin);
   float end = min(iv.y, tmax);
@@ -103,6 +108,43 @@ float hitMesh(vec3 ro, vec3 rd, float tmin, float tmax, vec4 p0, bool anyHit, ou
   sn = meshNormal(v0.w) * (1.0 - bary.x - bary.y) + meshNormal(v1.w) * bary.x + meshNormal(v2.w) * bary.y;
   if (dot(sn, sn) < 1e-8) sn = n;
   if (dot(sn, n) < 0.0) sn = -sn;
+  tri = vec3(bary, float((hitTri - tris) / 3));
   return start + best / len;
+}
+
+// Painted color of a corner: 0xrrggbb in sRGB, to linear.
+vec3 paintColor(float code) {
+  vec3 c = vec3(floor(code / 65536.0), floor(mod(code, 65536.0) / 256.0), mod(code, 256.0)) / 255.0;
+  return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
+}
+
+// A model's own colors and textures take the place of the material's diffuse color (and tint
+// its ambient glow); every other channel stays the material's. M3 = world to object.
+void applySkin(vec4 p0, vec3 tri, mat3 M3, float footprint, float facing, inout Surface s) {
+  if (p0.z < 0.0) return;
+  int k = int(tri.z);
+  vec4 a = meshFetch(int(p0.z) + k * 2);
+  vec4 b = meshFetch(int(p0.z) + k * 2 + 1);
+  int i = int(p0.w) + int(b.z);
+  vec4 part = texelFetch(uParts, ivec2(i % ${PART_WIDTH}, i / ${PART_WIDTH}), 0);
+  vec3 c = part.rgb;
+  if (b.w > 0.0) {
+    vec4 paint = meshFetch(int(p0.z) + int(b.w) * 2 + k);
+    c *= paintColor(paint.x) * (1.0 - tri.x - tri.y) + paintColor(paint.y) * tri.x + paintColor(paint.z) * tri.y;
+  }
+  if (part.w >= 0.0) {
+    // Mipmap level: texels under one pixel, from the triangle's size in the picture and in the world.
+    vec3 v0 = meshFetch(int(p0.y) + k * 3).xyz;
+    mat3 W = inverse(M3);
+    float area = length(cross(W * (meshFetch(int(p0.y) + k * 3 + 1).xyz - v0), W * (meshFetch(int(p0.y) + k * 3 + 2).xyz - v0)));
+    vec2 d1 = a.zw - a.xy;
+    vec2 d2 = b.xy - a.xy;
+    float density = abs(d1.x * d2.y - d1.y * d2.x) / max(area * max(facing, 0.1), 1e-20);
+    float lod = 0.5 * log2(max(density, 1e-20)) + log2(max(footprint * float(textureSize(uSkins, 0).x), 1e-20));
+    vec2 uv = a.xy + d1 * tri.x + d2 * tri.y;
+    c *= textureLod(uSkins, vec3(uv, part.w), max(lod, 0.0)).rgb;
+  }
+  s.diffuse = c;
+  s.ambient *= c;
 }
 `;

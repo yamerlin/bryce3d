@@ -2,12 +2,14 @@
  * Triangle soup (what the model loaders give) -> MeshData: fitted to the canonical cube,
  * cleaned of broken triangles, welded, with smooth or creased normals.
  */
-import type { MeshData, Vec3 } from '@/core/types';
+import type { MeshData, MeshPart, Vec3 } from '@/core/types';
 import { encodeNormal } from './octNormal';
 
 /** Largest single model, and largest total of distinct models in one scene. */
-export const MAX_MODEL_TRIANGLES = 500_000;
-export const MAX_SCENE_TRIANGLES = 1_500_000;
+export const MAX_MODEL_TRIANGLES = 1_000_000;
+export const MAX_SCENE_TRIANGLES = 2_000_000;
+/** Materials of one model; the rest is merged into the last one. */
+export const MAX_PARTS = 1024;
 
 /** Faces meeting at less than this angle are smoothed together when a file has no normals. */
 const CREASE_COS = Math.cos((40 * Math.PI) / 180);
@@ -21,6 +23,40 @@ export interface BuiltMesh {
   mesh: MeshData;
   /** Half-extents of the model in file units: its natural proportions. */
   halfExtents: Vec3;
+}
+
+/** What a file says about its surface, beside positions and normals. */
+export interface SurfaceData {
+  /** Six numbers per triangle, v = 0 at the top of the image. */
+  uvs: Float32Array | null;
+  /** Painted color of each corner (0xrrggbb, sRGB). */
+  colors?: Uint32Array | null;
+  /** Part number per triangle, never decreasing. */
+  partOf: Uint16Array;
+  names: string[];
+}
+
+/** One id per distinct texture coordinate; whole repeats of the image are dropped per triangle. */
+function weldUvs(uvs: Float32Array, triangles: number[]): { ids: Uint32Array; values: Float32Array } {
+  const n = triangles.length * 3;
+  const ids = new Uint32Array(n);
+  const values = new Float32Array(n * 2);
+  const seen = new Map<number, number>();
+  const max = 1023;
+  triangles.forEach((t, k) => {
+    for (let axis = 0; axis < 2; axis++) {
+      const c = [0, 1, 2].map((i) => uvs[t * 6 + i * 2 + axis]);
+      const base = Math.floor(Math.min(...c));
+      for (let i = 0; i < 3; i++) values[(k * 3 + i) * 2 + axis] = Number.isFinite(base) ? Math.min(max, c[i] - base) : 0;
+    }
+  });
+  for (let i = 0; i < n; i++) {
+    const key = Math.round(values[i * 2] * 65536) * 2 ** 26 + Math.round(values[i * 2 + 1] * 65536);
+    let id = seen.get(key);
+    if (id === undefined) seen.set(key, (id = seen.size));
+    ids[i] = id;
+  }
+  return { ids, values };
 }
 
 /** One id per distinct position of a triangle soup. */
@@ -102,7 +138,7 @@ function creasedNormals(faces: Float32Array, ids: Uint32Array, count: number): F
  * Build a mesh from corner positions (9 numbers per triangle) and optional corner normals.
  * Throws a readable Error when there is nothing usable or too much of it.
  */
-export function buildMesh(corners: Float32Array, normals: Float32Array | null, source?: string): BuiltMesh {
+export function buildMesh(corners: Float32Array, normals: Float32Array | null, source?: string, surface?: SurfaceData): BuiltMesh {
   const total = Math.floor(corners.length / 9);
   if (total > MAX_MODEL_TRIANGLES) {
     throw new Error(`the model has ${total.toLocaleString('en-US')} triangles; the limit is ${MAX_MODEL_TRIANGLES.toLocaleString('en-US')}. Simplify it first (e.g. Blender's Decimate).`);
@@ -168,10 +204,17 @@ export function buildMesh(corners: Float32Array, normals: Float32Array | null, s
   // so glass knows which side is inside.
   const order = closed && volume < 0 ? [0, 2, 1] : [0, 1, 2];
   const sign = order[1] === 2 && !fileNormals ? -1 : 1;
+  const uv = surface?.uvs ? weldUvs(surface.uvs, keep.map((g) => good[g])) : null;
+  const colors = surface?.colors?.some((c) => c !== 0xffffff) ? surface.colors : null;
   const verts = new Map<number, number>();
+  const colorVerts = new Map<number, number>();
+  const uvVerts = new Map<number, number>();
   const indices = new Uint32Array(n * 3);
   const outPos: number[] = [];
   const outNormals: number[] = [];
+  const outUvs: number[] = [];
+  const outColors: number[] = [];
+  let made = 0;
   for (let k = 0; k < n; k++) {
     for (let c = 0; c < 3; c++) {
       const i = k * 3 + order[c];
@@ -181,8 +224,23 @@ export function buildMesh(corners: Float32Array, normals: Float32Array | null, s
       const code = encodeNormal(x * size[0] * sign, y * size[1] * sign, z * size[2] * sign);
       const key = ids[i] * 2 ** 24 + code;
       let v = verts.get(key);
-      if (v === undefined) {
-        verts.set(key, (v = verts.size));
+      if (v === undefined) verts.set(key, (v = verts.size));
+      if (uv) {
+        // Split by texture coordinate too.
+        const uvKey = v * 2 ** 24 + uv.ids[i];
+        v = uvVerts.get(uvKey);
+        if (v === undefined) uvVerts.set(uvKey, (v = uvVerts.size));
+      }
+      const color = colors ? colors[good[keep[k]] * 3 + order[c]] : 0;
+      if (colors) {
+        const colorKey = v * 2 ** 24 + color;
+        v = colorVerts.get(colorKey);
+        if (v === undefined) colorVerts.set(colorKey, (v = colorVerts.size));
+      }
+      if (v === made) {
+        made++;
+        if (colors) outColors.push(color);
+        if (uv) outUvs.push(uv.values[i * 2], uv.values[i * 2 + 1]);
         outPos.push(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]);
         outNormals.push(code);
       }
@@ -191,6 +249,14 @@ export function buildMesh(corners: Float32Array, normals: Float32Array | null, s
   }
   const mesh: MeshData = { positions: new Float32Array(outPos), normals: new Uint32Array(outNormals), indices, closed, proportions: size.map((s) => s / largest) as Vec3 };
   if (source) mesh.source = source.slice(0, 120);
+  if (uv) mesh.uvs = new Float32Array(outUvs);
+  if (colors) mesh.colors = new Uint32Array(outColors);
+  if (surface) {
+    const counts = new Array<number>(surface.names.length).fill(0);
+    for (const g of keep) counts[surface.partOf[good[g]]]++;
+    let start = 0;
+    mesh.parts = counts.map((count, i) => ({ name: surface.names[i].slice(0, 80), start: (start += count) - count, count }));
+  }
   return { mesh, halfExtents: size };
 }
 
@@ -208,5 +274,21 @@ export function normalizeMesh(raw: unknown): MeshData | null {
   const pr = Array.isArray(r.proportions) && r.proportions.length === 3 && r.proportions.every((v) => typeof v === 'number' && v > 0 && v <= 1) ? r.proportions : [1, 1, 1];
   const out: MeshData = { positions, normals, indices, closed: r.closed === true, proportions: [pr[0], pr[1], pr[2]] };
   if (typeof r.source === 'string') out.source = r.source.slice(0, 120);
+  if (r.uvs instanceof Float32Array && r.uvs.length === count * 2 && r.uvs.every((v) => v >= 0 && v <= 1024)) out.uvs = r.uvs;
+  if (r.colors instanceof Uint32Array && r.colors.length === count && r.colors.every((c) => c < 2 ** 24)) out.colors = r.colors;
+  const parts = normalizeParts(r.parts, indices.length / 3);
+  if (parts) out.parts = parts;
   return out;
+}
+
+function normalizeParts(raw: unknown, triangles: number): MeshPart[] | null {
+  if (!Array.isArray(raw) || !raw.length || raw.length > MAX_PARTS) return null;
+  let start = 0;
+  const out: MeshPart[] = [];
+  for (const p of raw as Partial<MeshPart>[]) {
+    if (!p || p.start !== start || !Number.isInteger(p.count) || p.count! < 0) return null;
+    out.push({ name: typeof p.name === 'string' ? p.name.slice(0, 80) : '', start, count: p.count! });
+    start += p.count!;
+  }
+  return start === triangles ? out : null;
 }

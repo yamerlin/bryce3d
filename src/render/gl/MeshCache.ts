@@ -7,8 +7,8 @@ import { MESH_TEX_WIDTH, prepareMesh, type PreparedMesh } from '../meshBvh';
 import type { MeshSlot } from '../pack';
 import type { MeshData } from '@/core/types';
 
-/** 4096 rows x 2048 RGBA32F texels = 128 MB, about 1.6 million triangles. */
-const MAX_ROWS = 4096;
+/** 8192 rows x 2048 RGBA32F texels = 256 MB, about 2.5 million triangles. */
+const MAX_ROWS = 8192;
 
 interface Entry {
   prepared: PreparedMesh;
@@ -61,7 +61,8 @@ export class MeshCache {
     }
     e.lastUse = this.clock;
     const base = e.row * MESH_TEX_WIDTH;
-    return { nodes: base, triangles: base + e.prepared.triangleOffset };
+    const { triangleOffset, surfaceOffset } = e.prepared;
+    return { nodes: base, triangles: base + triangleOffset, surface: surfaceOffset < 0 ? -1 : base + surfaceOffset };
   };
 
   private makeRoom(rows: number): boolean {

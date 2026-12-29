@@ -50,7 +50,7 @@ function useMenus(): { id: string; label: string; items: MenuItem[] }[] {
       items: [
         { label: 'New Scene', shortcut: `${mod}N`, onSelect: newScene },
         { label: 'Open…', shortcut: `${mod}O`, onSelect: openScene },
-        { label: 'Import 3D Model (OBJ, FBX)…', onSelect: pickModels },
+        { label: 'Import 3D Model (OBJ, FBX, GLB, ZIP)…', onSelect: pickModels },
         { label: 'Save', shortcut: `${mod}S`, onSelect: saveScene },
         { label: 'Share Link…', onSelect: () => s.openDialog('share') },
         { divider: true, label: '' },

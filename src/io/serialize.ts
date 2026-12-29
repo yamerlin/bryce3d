@@ -1,11 +1,11 @@
 /**
  * Scene <-> JSON text (.bryce.json files and autosave). The file is the Scene itself plus a
  * format marker; terrain heights are base64 (Float32, or Uint16 when large).
- * Imported models are listed once under "models"; objects refer to them by number. Loading always
+ * Imported models are listed once under "models" and their textures under "images"; objects refer to them by number. Loading always
  * goes through normalizeScene, so old, partial or hand-edited files still open.
  */
-import type { MeshData, Scene, TerrainData } from '@/core/types';
-import { base64ToF32, base64ToU32, f32ToBase64, heightsToU16Base64, u16Base64ToHeights, u32ToBase64 } from './heights';
+import type { MeshData, MeshImage, Scene, TerrainData } from '@/core/types';
+import { base64ToBytes, base64ToF32, base64ToU32, bytesToBase64, f32ToBase64, heightsToU16Base64, u16Base64ToHeights, u32ToBase64 } from './heights';
 import { NOT_A_SCENE, isObj, normalizeSceneReport, type NormalizeReport } from './normalize';
 
 export { normalizeScene, normalizeSceneReport, type NormalizeReport } from './normalize';
@@ -23,8 +23,8 @@ export interface SerializeOptions {
    * recipe = omit heights of terrains that have a recipe (rebuilt on load), Uint16 for the rest.
    */
   heights?: 'auto' | 'f32' | 'u16' | 'recipe';
-  /** Write this key instead of a model's geometry (kept elsewhere, see modelStore.ts). */
-  modelKey?: (mesh: MeshData) => string;
+  /** Write this key instead of a model's geometry or a texture's bytes (kept elsewhere, see modelStore.ts). */
+  modelKey?: (data: MeshData | MeshImage) => string;
   /** JSON indentation (default none). */
   space?: number;
 }
@@ -33,23 +33,31 @@ export interface SerializeOptions {
 export function serializeScene(scene: Scene, options: SerializeOptions = {}): string {
   const mode = options.heights ?? 'auto';
   const models: MeshData[] = [];
+  const images: MeshImage[] = [];
+  const ref = <T>(list: T[], item: T) => {
+    if (!list.includes(item)) list.push(item);
+    return { ref: list.indexOf(item) };
+  };
   const objects = scene.objects.map((o) => {
     if (!o.mesh) return o;
-    if (!models.includes(o.mesh)) models.push(o.mesh);
-    return { ...o, mesh: { ref: models.indexOf(o.mesh) } };
+    const skin = o.skin && { ...o.skin, parts: o.skin.parts.map((p) => (p.image ? { ...p, image: ref(images, p.image) } : p)), images: o.skin.images.map((i) => ref(images, i)) };
+    return { ...o, mesh: ref(models, o.mesh), ...(skin ? { skin } : {}) };
   });
+  const stored = <T extends MeshData | MeshImage>(list: T[]) => list.map((m) => (options.modelKey ? { key: options.modelKey(m) } : m));
   const doc = {
     format: FILE_FORMAT,
     fileVersion: models.length ? FILE_VERSION_MODELS : FILE_VERSION,
     ...scene,
     objects,
-    ...(models.length ? { models: models.map((m) => (options.modelKey ? { key: options.modelKey(m) } : m)) } : {}),
+    ...(models.length ? { models: stored(models) } : {}),
+    ...(images.length ? { images: stored(images) } : {}),
   };
   return JSON.stringify(
     doc,
     function (this: unknown, key: string, value: unknown) {
       if (value instanceof Uint32Array) return { u32: u32ToBase64(value) };
-      if (key === 'positions' && value instanceof Float32Array) return { f32: f32ToBase64(value) };
+      if (value instanceof Uint8Array) return { u8: bytesToBase64(value) };
+      if ((key === 'positions' || key === 'uvs') && value instanceof Float32Array) return { f32: f32ToBase64(value) };
       if (key !== 'heights' || !(value instanceof Float32Array)) return value;
       const owner = this as Partial<TerrainData>;
       if (mode === 'recipe' && owner.recipe) return undefined;
@@ -61,12 +69,13 @@ export function serializeScene(scene: Scene, options: SerializeOptions = {}): st
   );
 }
 
-const BINARY_KEYS = ['heights', 'positions', 'normals', 'indices'];
+const BINARY_KEYS = ['heights', 'positions', 'normals', 'indices', 'uvs', 'colors', 'bytes'];
 
 function reviveBinary(key: string, value: unknown): unknown {
   if (!BINARY_KEYS.includes(key) || !isObj(value)) return value;
   try {
     if (typeof value.f32 === 'string') return base64ToF32(value.f32);
+    if (typeof value.u8 === 'string') return base64ToBytes(value.u8);
     if (typeof value.u32 === 'string') return base64ToU32(value.u32);
     if (typeof value.u16 === 'string') return u16Base64ToHeights(value.u16);
   } catch {
@@ -76,15 +85,18 @@ function reviveBinary(key: string, value: unknown): unknown {
 }
 
 /** Parse scene text, collecting repair warnings. Throws a readable Error when it is not a scene. */
-export function deserializeSceneReport(text: string, stored?: Map<string, MeshData>): NormalizeReport {
+export function deserializeSceneReport(text: string, stored?: Map<string, MeshData | MeshImage>): NormalizeReport {
   let raw: unknown;
   try {
     raw = JSON.parse(text, reviveBinary);
   } catch {
     throw new Error(`${NOT_A_SCENE.slice(0, -1)} (it is not valid JSON).`);
   }
-  if (stored && isObj(raw) && Array.isArray(raw.models)) {
-    raw.models = raw.models.map((m: unknown) => (isObj(m) && typeof m.key === 'string' ? stored.get(m.key) : m));
+  if (stored && isObj(raw)) {
+    for (const list of ['models', 'images'] as const) {
+      const items: unknown = raw[list];
+      if (Array.isArray(items)) raw[list] = items.map((m: unknown) => (isObj(m) && typeof m.key === 'string' ? stored.get(m.key) : m));
+    }
   }
   return normalizeSceneReport(raw);
 }

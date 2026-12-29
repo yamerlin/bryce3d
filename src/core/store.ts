@@ -93,7 +93,8 @@ export interface AppState {
   /** Replace several objects through a mapping function. */
   updateObjects(ids: string[], fn: (o: SceneObject) => SceneObject): void;
   setTransform(id: string, patch: Partial<Transform>): void;
-  setMaterial(ids: string[], material: Material): void;
+  /** Imported models show the material's color: their own colors and textures are turned off unless `keepSkin`. */
+  setMaterial(ids: string[], material: Material, options?: { keepSkin?: boolean }): void;
   removeObjects(ids: string[]): void;
   /** Duplicate objects (offset slightly), select the copies and return their ids. */
   duplicateObjects(ids: string[]): string[];
@@ -274,10 +275,12 @@ export const useStore = create<AppState>()(
         commit(withObjects(s.scene, objects), `transform:${id}:${Object.keys(patch).sort().join(',')}`);
       },
 
-      setMaterial(ids, material) {
+      setMaterial(ids, material, options) {
         const s = get();
         const set_ = new Set(ids);
-        const objects = s.scene.objects.map((o) => (set_.has(o.id) ? { ...o, material } : o));
+        const objects = s.scene.objects.map((o) =>
+          set_.has(o.id) ? { ...o, material, ...(o.skin?.enabled && !options?.keepSkin ? { skin: { ...o.skin, enabled: false } } : {}) } : o,
+        );
         commit(withObjects(s.scene, objects), `material:${ids.join(',')}`);
       },
 

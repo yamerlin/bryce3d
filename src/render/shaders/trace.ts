@@ -135,6 +135,7 @@ vec3 tracePath(vec3 ro, vec3 rd) {
       treeTrunk(h.obj, s, po);
       s.n = nf;
     }
+    if (type == T_MESH) applySkin(objFetch(h.obj, OBJ_P0), h.tri, M3, footprint, abs(dot(r.d, ng)), s);
     applyAltitude(m, s, po, p, nf);
 
     float eps = max(size * 3e-4, 2e-4) + maxc(abs(p)) * 3e-6;

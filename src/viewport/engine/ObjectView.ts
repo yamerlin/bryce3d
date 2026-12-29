@@ -29,13 +29,14 @@ import {
   Euler,
   Color,
   SRGBColorSpace,
+  type Texture,
 } from 'three';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import { DEG, clamp, objectMatrix } from '@/core/math';
 import { isInfinitePlane, isLight, isTerrainLike } from '@/core/objects';
 import { meshProxy, meshWire } from '@/mesh/proxy';
-import type { InfinitePlaneType, SceneObject, TerrainData } from '@/core/types';
+import type { InfinitePlaneType, MeshImage, SceneObject, TerrainData } from '@/core/types';
 import { projectPoint, worldPerPixel, type ViewInfo } from '../projection';
 import { terrainGridMesh, terrainWire, wireLineCount } from '../terrainShapes';
 import {
@@ -57,7 +58,7 @@ import type { LineMaterials } from './lineMaterials';
 import { PLANE_OPACITY, SHADOW_COLOR, SUBMERGED_PLANE_FACTOR, wireColor } from './palette';
 import { PlaneGrid } from './planeGrid';
 import type { RefCache } from './refCache';
-import { materialLookKey, polarPlaneGeometry, previewColor, meshSolidGeometry, primitiveSolid, solidMaterial, terrainSolidGeometry, treeSolidGeometries } from './solid';
+import { materialLookKey, polarPlaneGeometry, previewColor, meshSolidGeometry, primitiveSolid, skinMaterials, skinTextures, solidMaterial, terrainSolidGeometry, treeSolidGeometries } from './solid';
 
 export interface ViewDeps {
   wireScene: ThreeScene;
@@ -66,6 +67,7 @@ export interface ViewDeps {
   lines: LineMaterials;
   wireGeoms: RefCache<LineSegmentsGeometry>;
   solidGeoms: RefCache<BufferGeometry>;
+  skinTextures: RefCache<Texture>;
   pickGeoms: RefCache<BufferGeometry>;
   pickMaterial: MeshBasicMaterial;
 }
@@ -253,6 +255,7 @@ export class ObjectView {
   private solidRefs: CacheRef[] = [];
   private solidOwned: BufferGeometry[] = [];
   private solidMaterials: ThreeMaterial[] = [];
+  private skinRefs: MeshImage[] = [];
   private style: ViewStyle = { selected: false, hovered: false, depthCue: true, submerged: false };
   /** Terrain grid lines per direction, adapted to the terrain's size on screen. */
   private terrainLines = 32;
@@ -294,7 +297,7 @@ export class ObjectView {
       this.buildWire();
       this.buildPick();
       if (this.solid) this.rebuildSolid();
-    } else if (this.solid && (prev.material !== next.material || (next.type === 'tree' && prev.tree !== next.tree))) {
+    } else if (this.solid && (prev.material !== next.material || prev.skin !== next.skin || (next.type === 'tree' && prev.tree !== next.tree))) {
       this.rebuildSolid();
     }
     if (prev.family !== next.family || prev.locked !== next.locked || prev.type !== next.type) this.applyStyle();
@@ -470,7 +473,15 @@ export class ObjectView {
   }
 
   private rebuildSolid(): void {
+    // Released after the rebuild: textures still in use are not uploaded again.
+    const old = this.skinRefs;
+    this.skinRefs = [];
     this.disposeSolid();
+    this.buildSolid();
+    old.forEach((i) => this.deps.skinTextures.release(i, ''));
+  }
+
+  private buildSolid(): void {
     const o = this.obj;
     const d = this.deps;
     if (this.isLight) return;
@@ -510,9 +521,16 @@ export class ObjectView {
       const m = o.mesh;
       const geom = d.solidGeoms.acquire(m, 'solid', () => meshSolidGeometry(m));
       this.solidRefs.push({ key: m, sub: 'solid' });
-      const mat = solidMaterial(o.material, { doubleSided: true });
-      this.solidMaterials.push(mat);
-      root = new Mesh(geom, mat);
+      if (o.skin?.enabled && o.skin.parts.length === m.parts?.length) {
+        const mats = skinMaterials(o.material, o.skin, !!m.colors, d.skinTextures);
+        this.skinRefs = skinTextures(o.skin);
+        this.solidMaterials.push(...mats);
+        root = new Mesh(geom, mats);
+      } else {
+        const mat = solidMaterial(o.material, { doubleSided: true });
+        this.solidMaterials.push(mat);
+        root = new Mesh(geom, mat);
+      }
     } else {
       const spec = primitiveSolid(o) ?? primitiveSolid({ ...o, type: 'cube' })!;
       const geom = d.solidGeoms.acquire(spec.key, '', spec.build);
@@ -547,6 +565,8 @@ export class ObjectView {
     this.solidRefs.forEach((r) => this.deps.solidGeoms.release(r.key, r.sub));
     this.solidOwned.forEach((g) => g.dispose());
     this.solidMaterials.forEach((m) => m.dispose());
+    this.skinRefs.forEach((i) => this.deps.skinTextures.release(i, ''));
+    this.skinRefs = [];
     this.solid = null;
     this.solidRefs = [];
     this.solidOwned = [];

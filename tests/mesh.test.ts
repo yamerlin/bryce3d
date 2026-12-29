@@ -1,13 +1,18 @@
 import { BufferGeometry, Float32BufferAttribute, Group, Mesh } from 'three';
+import { strToU8, zipSync } from 'three/examples/jsm/libs/fflate.module.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createObject } from '@/core/defaults';
-import type { MeshData, Scene, Vec3 } from '@/core/types';
+import { defaultMaterial, sameDiffuse } from '@/core/materialUtils';
+import { useStore } from '@/core/store';
+import type { MeshData, MeshImage, Scene, Vec3 } from '@/core/types';
 import { autosaveModelKeys, loadAutosave, writeAutosave } from '@/io/autosave';
 import { modelKey } from '@/io/modelStore';
 import { deserializeScene, deserializeSceneReport, serializeScene } from '@/io/serialize';
 import { decodeSharePayload, encodeSharePayload } from '@/io/share';
 import { buildMesh, normalizeMesh, triangleCount } from '@/mesh/build';
 import { collectTriangles, readModel } from '@/mesh/modelFile';
+import { imageType } from '@/mesh/images';
+import { Companions, isOtherMap, mainModel, matchImages, unzip } from '@/mesh/package';
 import { decodeNormal, encodeNormal } from '@/mesh/octNormal';
 import { PROXY_TRIANGLES, meshProxy, meshWire } from '@/mesh/proxy';
 import { OBJ, OBJ_FLAG, OBJ_TEXELS, TYPE_ID } from '@/render/layout';
@@ -250,7 +255,7 @@ describe('models in scenes', () => {
     const mesh = await box();
     const scene = modelScene(mesh);
     scene.objects[2] = { ...scene.objects[2], mesh: { ...mesh, closed: false }, material: { ...scene.objects[2].material, mode: 'volume' } };
-    const packed = packScene(scene, () => null, { resolveMesh: () => ({ nodes: 2048, triangles: 2060 }) });
+    const packed = packScene(scene, () => null, { resolveMesh: () => ({ nodes: 2048, triangles: 2060, surface: -1 }) });
     const at = (row: number, texel: number) => Array.from(packed.objects.subarray((row * OBJ_TEXELS + texel) * 4, (row * OBJ_TEXELS + texel) * 4 + 4));
     expect(packed.objectCount).toBe(3);
     expect(at(0, OBJ.HEADER)[0]).toBe(TYPE_ID.mesh);
@@ -296,5 +301,185 @@ describe('models in scenes', () => {
     expect(autosaveModelKeys()).toEqual([modelKey(mesh)]);
     expect(loadAutosave(new Map([[modelKey(mesh), mesh]]))?.objects[0].mesh?.indices).toBe(mesh.indices);
     expect(loadAutosave(new Map())?.objects.map((o) => o.type)).toEqual(['sphere']);
+  });
+});
+
+/** Two materials with texture coordinates: a quad each. */
+const QUADS_OBJ = `mtllib quads.mtl
+v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv 2 0 0\nv 2 1 0
+vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nvt 5.25 -2
+usemtl skin\nf 1/1 2/2 3/3 4/4\nusemtl eyes\nf 2/1 5/2 6/3 3/5\n`;
+const QUADS_MTL = 'newmtl skin\nKd 0.5 0.5 0.5\nmap_Kd C:\\art\\Skin.png\nnewmtl eyes\nKd 1 0 0\n';
+const PNG = (n: number) => new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, n]);
+
+/** A textured triangle as .glb, using the retired specular-glossiness materials. */
+function triangleGlb(): ArrayBuffer {
+  const bin = new Uint8Array(80);
+  new Float32Array(bin.buffer).set([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.25]);
+  bin.set(PNG(7), 60);
+  const json = JSON.stringify({
+    asset: { version: '2.0' },
+    extensionsUsed: ['KHR_materials_pbrSpecularGlossiness'],
+    extensionsRequired: ['KHR_materials_pbrSpecularGlossiness'],
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+    nodes: [{ mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0, TEXCOORD_0: 1 }, material: 0 }] }],
+    materials: [{ name: 'hide', extensions: { KHR_materials_pbrSpecularGlossiness: { diffuseFactor: [1, 0, 0, 1], diffuseTexture: { index: 0 } } } }],
+    textures: [{ source: 0 }],
+    images: [{ name: 'hide.png', mimeType: 'image/png', bufferView: 2 }],
+    buffers: [{ byteLength: 80 }],
+    bufferViews: [{ buffer: 0, byteLength: 36 }, { buffer: 0, byteOffset: 36, byteLength: 24 }, { buffer: 0, byteOffset: 60, byteLength: 9 }],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] },
+      { bufferView: 1, componentType: 5126, count: 3, type: 'VEC2' },
+    ],
+  });
+  const text = strToU8(json.padEnd(Math.ceil(json.length / 4) * 4));
+  const out = new Uint8Array(28 + text.length + bin.length);
+  const view = new DataView(out.buffer);
+  [0x46546c67, 2, out.length, text.length, 0x4e4f534a].forEach((v, i) => view.setUint32(i * 4, v, true));
+  out.set(text, 20);
+  view.setUint32(20 + text.length, bin.length, true);
+  view.setUint32(24 + text.length, 0x004e4942, true);
+  out.set(bin, 28 + text.length);
+  return out.buffer;
+}
+
+describe('textures', () => {
+  const files = (list: Record<string, Uint8Array | string>) => Object.entries(list).map(([path, c]) => ({ path, bytes: typeof c === 'string' ? strToU8(c) : c }));
+
+  it('unpacks zips within zips, picks the model and its nearest pictures', async () => {
+    const inner = zipSync({ 'hero.fbx': strToU8('x'), 'hero.png': PNG(1), 'readme.txt': strToU8('no') });
+    const all = await unzip('hero.zip', zipSync({ 'source/hero.zip': inner, 'textures/hero.png': PNG(2), '__MACOSX/hero.fbx': strToU8('x'), 'other.obj': strToU8('longer text') }));
+    expect(all.map((f) => f.path).sort()).toEqual(['hero.zip/other.obj', 'hero.zip/source/hero.zip/hero.fbx', 'hero.zip/source/hero.zip/hero.png', 'hero.zip/textures/hero.png']);
+    const { model, others } = mainModel(all)!;
+    expect(model.path).toContain('hero.fbx');
+    expect(others).toBe(1);
+    const around = new Companions(all, model.path);
+    expect(around.findImage('C:\\work\\HERO.psd')?.bytes[8]).toBe(1);
+    expect(around.images()).toHaveLength(1);
+  });
+
+  it('pairs materials with pictures by name', () => {
+    expect(matchImages(['body', 'limbs', 'eyes'], ['methuselah_diffuse.png', 'methuselah_eyes_diffuse.png', 'methuselah_limbs_diffuse.png'])).toEqual([0, 2, 1]);
+    expect(matchImages(['a', 'b'], ['only.png'])).toEqual([0, 0]);
+    expect(matchImages(['stone'], ['wood.png', 'grass.png'])).toEqual([-1]);
+    expect(['Otachi_Normal.png', 'hero_norm.png', 'NormalGL_7e.png', 'x_roughness.jpg', 'Otachi_Emission.png'].every(isOtherMap)).toBe(true);
+    expect(['Otachi_Diffuse.png', 'hero.png', 'Mask_BaseColor.png'].some(isOtherMap)).toBe(false);
+    expect(imageType(PNG(0))).toBe('image/png');
+    expect(imageType(strToU8('<svg onload="x">'))).toBeNull();
+  });
+
+  it('reads the materials of an .obj with its .mtl and pictures', async () => {
+    const { mesh, skin } = await readModel('quads.obj', bytes(QUADS_OBJ), files({ 'quads.mtl': QUADS_MTL, 'skin.PNG': PNG(1), 'extra.png': PNG(2) }));
+    expect(mesh.parts).toEqual([{ name: 'skin', start: 0, count: 2 }, { name: 'eyes', start: 2, count: 2 }]);
+    expect(skin!.parts.map((p) => p.image?.name)).toEqual(['skin.PNG', undefined]);
+    expect(skin!.parts[0].color).toEqual([1, 1, 1]);
+    skin!.parts[1].color.forEach((v, i) => expect(v).toBeCloseTo([1, 0, 0][i], 3));
+    expect(skin!.images).toHaveLength(1);
+    // The corner at the origin has uv 0,0 (bottom left): v = 1 counted from the top.
+    const corner = Array.from({ length: mesh.normals.length }, (_, i) => i).find((i) => mesh.positions[i * 3] === -1 && mesh.positions[i * 3 + 1] === -1)!;
+    expect(Array.from(mesh.uvs!.subarray(corner * 2, corner * 2 + 2))).toEqual([0, 1]);
+    // Whole repeats are dropped, their span is kept.
+    expect(Math.max(...mesh.uvs!)).toBeLessThanOrEqual(5.25);
+    expect(Math.min(...mesh.uvs!)).toBe(0);
+  });
+
+  it('matches pictures the file does not mention, and reports missing ones', async () => {
+    const matched = await readModel('quads.obj', bytes(QUADS_OBJ.replace(/^mtllib.*$/m, '')), files({ 'q_eyes.png': PNG(1), 'q.png': PNG(2), 'q_normal.png': PNG(3) }));
+    expect(matched.skin!.parts.map((p) => p.image?.name)).toEqual(['q.png', 'q_eyes.png']);
+    const missing = await readModel('quads.obj', bytes(QUADS_OBJ), files({ 'quads.mtl': QUADS_MTL }));
+    expect(missing.notes.join()).toContain('not found');
+    expect((await readModel('box.obj', bytes(BOX_OBJ))).skin).toBeUndefined();
+  });
+
+  it('reads .glb with embedded pictures and old specular-glossiness materials', async () => {
+    const { mesh, skin } = await readModel('tri.glb', triangleGlb());
+    expect(triangleCount(mesh)).toBe(1);
+    expect(skin!.parts[0].image).toMatchObject({ name: 'hide.png', type: 'image/png', bytes: PNG(7) });
+    expect(skin!.parts[0].color).toEqual([1, 0, 0]);
+    expect(Math.max(...mesh.uvs!)).toBe(1); // glTF images start at the top: not flipped
+    expect(mesh.uvs).toContain(0.25);
+  });
+
+  it('keeps colors painted on vertices, through saving and packing', async () => {
+    const painted = 'v 0 0 0 1 0 0\nv 1 0 0 0 1 0\nv 0 1 0 0 0 1\nv 1 1 0 1 1 1\nf 1 2 3\nf 2 4 3\n';
+    const { mesh, skin } = await readModel('paint.obj', bytes(painted));
+    expect(skin?.enabled).toBe(true);
+    expect([...new Set(mesh.colors)].sort((a, b) => a - b)).toEqual([0x0000ff, 0x00ff00, 0xff0000, 0xffffff]);
+    const at = (x: number, y: number) => mesh.colors![Array.from(mesh.normals.keys()).find((i) => mesh.positions[i * 3] === x && mesh.positions[i * 3 + 1] === y)!];
+    expect([at(-1, -1), at(1, -1), at(-1, 1)]).toEqual([0xff0000, 0x00ff00, 0x0000ff]);
+    const { data, surfaceOffset } = prepareMesh(mesh);
+    expect(data[(surfaceOffset + 1) * 4 + 3]).toBe(2);
+    expect(Array.from(data.subarray((surfaceOffset + 4) * 4, (surfaceOffset + 6) * 4))).toContain(0xff0000);
+    const scene = modelScene(mesh);
+    expect(deserializeScene(serializeScene(scene)).objects[0].mesh).toEqual(mesh);
+    expect(normalizeMesh({ ...mesh, colors: new Uint32Array(2) })?.colors).toBeUndefined();
+    // Without paint, or with nothing but black, nothing is stored.
+    expect((await readModel('black.obj', bytes('v 0 0 0 0 0 0\nv 1 0 0 0 0 0\nv 0 1 0 0 0 0\nf 1 2 3\n'))).mesh.colors).toBeUndefined();
+  });
+
+  it('packs parts and surface records for the shader', async () => {
+    const { mesh, skin } = await readModel('quads.obj', bytes(QUADS_OBJ), files({ 'quads.mtl': QUADS_MTL, 'skin.png': PNG(1) }));
+    const { data, triangleOffset, surfaceOffset } = prepareMesh(mesh);
+    expect(surfaceOffset).toBe(triangleOffset + 12);
+    // Leaf order may differ from file order: x > 0 is the second quad.
+    for (let t = 0; t < 4; t++) {
+      const xs = [0, 1, 2].map((c) => data[(triangleOffset + t * 3 + c) * 4]);
+      expect(data[(surfaceOffset + t * 2 + 1) * 4 + 2]).toBe(Math.max(...xs) > 0 ? 1 : 0);
+    }
+    const scene = modelScene(mesh);
+    scene.objects = scene.objects.map((o) => (o.mesh ? { ...o, skin } : o));
+    scene.objects[2] = { ...scene.objects[2], skin: { ...skin!, enabled: false } };
+    const packed = packScene(scene, () => null, { resolveMesh: () => ({ nodes: 0, triangles: 8, surface: 20 }), resolveImage: () => 3 });
+    const p0 = (row: number) => Array.from(packed.objects.subarray((row * OBJ_TEXELS + OBJ.P0) * 4, (row * OBJ_TEXELS + OBJ.P0) * 4 + 4));
+    expect(p0(0)).toEqual([0, 8, 20, 0]);
+    expect(p0(2)).toEqual([0, 8, -1, 0]);
+    expect(packed.partCount).toBe(2);
+    expect([packed.parts[3], packed.parts[7]]).toEqual([3, -1]);
+  });
+
+  it('lets a new material show instead of the textures, in one undo step', async () => {
+    const { mesh, skin } = await readModel('quads.obj', bytes(QUADS_OBJ), files({ 'quads.mtl': QUADS_MTL, 'skin.png': PNG(1) }));
+    const scene = modelScene(mesh);
+    scene.objects = scene.objects.map((o) => (o.mesh ? { ...o, skin } : o));
+    useStore.getState().loadScene(scene);
+    const before = useStore.getState().scene.objects[0];
+    const now = () => useStore.getState().scene.objects[0];
+    const black = { ...defaultMaterial(), name: 'Black', diffuseColor: [0, 0, 0] as Vec3 };
+    useStore.getState().setMaterial([before.id], black);
+    expect(now().material.name).toBe('Black');
+    expect(now().skin).toEqual({ ...skin, enabled: false });
+    expect(useStore.getState().scene.objects[2].skin?.enabled).toBe(true);
+    useStore.getState().undo();
+    expect(now()).toEqual(before);
+    useStore.getState().setMaterial([before.id], { ...before.material, reflection: 1 }, { keepSkin: true });
+    expect(now().skin?.enabled).toBe(true);
+    expect(sameDiffuse(before.material, now().material)).toBe(true);
+    expect(sameDiffuse(before.material, black)).toBe(false);
+  });
+
+  it('saves and autosaves each picture once', async () => {
+    const { mesh, skin } = await readModel('quads.obj', bytes(QUADS_OBJ), files({ 'quads.mtl': QUADS_MTL, 'skin.png': PNG(1) }));
+    const scene = modelScene(mesh);
+    scene.objects = scene.objects.map((o) => (o.mesh ? { ...o, skin } : o));
+    const text = serializeScene(scene);
+    expect(JSON.parse(text).images).toHaveLength(1);
+    const back = deserializeScene(text);
+    expect(back.objects[0].mesh).toEqual(mesh);
+    expect(back.objects[0].skin).toEqual(skin);
+    expect(back.objects[2].skin!.images[0]).toBe(back.objects[0].skin!.images[0]);
+    expect(writeAutosave(scene)).toBe(true);
+    const image = skin!.images[0];
+    expect(autosaveModelKeys()).toEqual([modelKey(mesh), modelKey(image)]);
+    const stored = new Map<string, MeshData | MeshImage>([[modelKey(mesh), mesh], [modelKey(image), image]]);
+    expect(loadAutosave(stored)?.objects[0].skin?.parts[0].image).toEqual(image);
+    // A picture that is gone or is not a picture leaves the plain color.
+    const doc = JSON.parse(text);
+    doc.images[0].type = 'image/svg+xml';
+    const { scene: repaired, warnings } = deserializeSceneReport(JSON.stringify(doc));
+    expect(repaired.objects[0].skin!.parts[0].image).toBeUndefined();
+    expect(warnings[0]).toContain('texture');
   });
 });

@@ -9,6 +9,7 @@ import { randomSeed, rgbToHex } from '@/core/math';
 import { OBJECT_LABELS, isInfinitePlane, isLight, isTerrainLike } from '@/core/objects';
 import { selectPrimarySelection, useStore } from '@/core/store';
 import type { LightParams, SceneObject, StoneParams, TreeParams, Vec3 } from '@/core/types';
+import { ModelSkin } from './ModelSkin';
 import { Button, ColorSwatch, Dialog, DragValue, Icon3D, IconButton, Select, Slider, Tabs, Toggle } from '@/ui/kit';
 import { landObjects } from '../edit/transformOps';
 
@@ -267,6 +268,7 @@ function ShapeTab({ o, update, commit }: { o: SceneObject; update: (p: Partial<S
         >
           Restore proportions
         </Button>
+        <ModelSkin o={o} update={update} />
         {!m.closed && <p className="dlg-note">This model is not watertight: transparent materials treat it as a thin sheet, without refraction.</p>}
       </div>
     );

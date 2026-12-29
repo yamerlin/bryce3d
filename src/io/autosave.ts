@@ -7,8 +7,9 @@
  */
 import { compressToUTF16, decompressFromUTF16 } from 'lz-string';
 import { useStore } from '@/core/store';
-import type { MeshData, Scene } from '@/core/types';
-import { modelKey, storeModels } from './modelStore';
+import type { Scene } from '@/core/types';
+import { skinImages } from '@/mesh/images';
+import { modelKey, storeModels, type Stored } from './modelStore';
 import { deserializeSceneReport, normalizeScene, serializeScene } from './serialize';
 import { packScene, unpackScene } from './shareCodec';
 
@@ -19,19 +20,19 @@ const COMPACT_PREFIX = 'lz1:';
 const DEBOUNCE_MS = 800;
 const MAX_WAIT_MS = 4000;
 
-/** Keys of the models the autosaved scene needs (see modelStore.loadModels). */
+/** Keys of the models and textures the autosaved scene needs (see modelStore.loadModels). */
 export function autosaveModelKeys(): string[] {
   try {
     const text = localStorage.getItem(KEY);
     if (!text || !text.includes('"models":')) return [];
-    const doc = JSON.parse(text) as { models?: { key?: unknown }[] };
-    return (Array.isArray(doc.models) ? doc.models : []).map((m) => m?.key).filter((k): k is string => typeof k === 'string');
+    const doc = JSON.parse(text) as { models?: { key?: unknown }[]; images?: { key?: unknown }[] };
+    return [doc.models, doc.images].flatMap((l) => (Array.isArray(l) ? l : [])).map((m) => m?.key).filter((k): k is string => typeof k === 'string');
   } catch {
     return [];
   }
 }
 
-export function loadAutosave(models?: Map<string, MeshData>): Scene | null {
+export function loadAutosave(models?: Map<string, Stored>): Scene | null {
   try {
     const text = localStorage.getItem(KEY);
     if (!text) return null;
@@ -88,7 +89,7 @@ export function flushAutosave(): void {
   const scene = pending;
   pending = null;
   if (!scene || scene === lastSaved) return;
-  void storeModels(scene.objects.flatMap((o) => (o.mesh ? [o.mesh] : []))).then((ok) => {
+  void storeModels([...scene.objects.flatMap((o) => (o.mesh ? [o.mesh] : [])), ...skinImages(scene)]).then((ok) => {
     if (!ok) useStore.getState().showStatus('Autosave cannot store the 3D models in this browser. Use File > Save.');
   });
   if (writeAutosave(scene)) {

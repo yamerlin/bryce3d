@@ -16,6 +16,8 @@ import type {
   Material,
   MaterialChannel,
   MeshData,
+  MeshImage,
+  MeshSkin,
   RGB,
   Scene,
   SceneObject,
@@ -37,6 +39,7 @@ import {
   MAX_LIGHTS,
   MAX_MATERIALS,
   MAX_OBJECTS,
+  MAX_PART_TEXELS,
   OBJ,
   OBJ_FLAG,
   OBJ_TEXELS,
@@ -62,9 +65,14 @@ export type TerrainResolver = (terrain: TerrainData) => TerrainSlot | null;
 export interface MeshSlot {
   nodes: number;
   triangles: number;
+  /** Texture coordinates and part numbers, or -1. */
+  surface: number;
 }
 
 export type MeshResolver = (mesh: MeshData) => MeshSlot | null;
+
+/** Layer of a picture in the texture array, or -1. */
+export type ImageResolver = (image: MeshImage) => number;
 
 export interface PackedScene {
   objects: Float32Array;
@@ -74,12 +82,16 @@ export interface PackedScene {
   lights: Float32Array;
   lightCount: number;
   /** Objects or lights left out because a limit was reached. */
+  /** Model colors, one texel per part: linear rgb, texture layer or -1. */
+  parts: Float32Array;
+  partCount: number;
   dropped: number;
   hasVolumes: boolean;
 }
 
 export interface PackOptions {
   resolveMesh?: MeshResolver;
+  resolveImage?: ImageResolver;
   skyOnly?: boolean;
 }
 
@@ -274,6 +286,14 @@ function writeObjectRow(
 const IDENTITY_3x4 = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]);
 
 /** Returns false when the object cannot be packed (e.g. a terrain without data). */
+/** Surface records and first part texel of a model wearing its own colors; -1, 0 otherwise. */
+function surfaceOf(o: SceneObject, slot: MeshSlot, partsOf?: (skin: MeshSkin) => number): [number, number] {
+  const { mesh, skin } = o;
+  if (!skin?.enabled || !partsOf || slot.surface < 0 || skin.parts.length !== mesh?.parts?.length) return [-1, 0];
+  const first = partsOf(skin);
+  return first < 0 ? [-1, 0] : [slot.surface, first];
+}
+
 function packObject(
   out: Float32Array,
   row: number,
@@ -282,6 +302,7 @@ function packObject(
   material: Material,
   resolveTerrain: TerrainResolver,
   resolveMesh?: MeshResolver,
+  partsOf?: (skin: MeshSkin) => number,
 ): boolean {
   const type = o.type;
   const typeId = TYPE_ID[type as keyof typeof TYPE_ID];
@@ -360,7 +381,7 @@ function packObject(
     case 'mesh': {
       const slot = o.mesh && resolveMesh ? resolveMesh(o.mesh) : null;
       if (!slot) return false;
-      writeObjectRow(out, row, header, tr.bounds, tr.inverse, [slot.nodes, slot.triangles, 0, 0]);
+      writeObjectRow(out, row, header, tr.bounds, tr.inverse, [slot.nodes, slot.triangles, ...surfaceOf(o, slot, partsOf)]);
       return true;
     }
     default:
@@ -451,6 +472,17 @@ export function packScene(scene: Scene, resolveTerrain: TerrainResolver, options
   const objects = new Float32Array((MAX_OBJECTS + visibleLights.length) * OBJ_TEXELS * 4);
   const materialRows = new Map<Material, number>();
   const materialList: Float32Array[] = [];
+  const parts: number[] = [];
+  const skins = new Map<MeshSkin, number>();
+  const partsOf = (skin: MeshSkin): number => {
+    let first = skins.get(skin);
+    if (first === undefined) {
+      first = parts.length / 4 + skin.parts.length > MAX_PART_TEXELS ? -1 : parts.length / 4;
+      skins.set(skin, first);
+      if (first >= 0) for (const p of skin.parts) parts.push(...linearRGB(p.color, [1, 1, 1]), p.image ? (options.resolveImage?.(p.image) ?? -1) : -1);
+    }
+    return first;
+  };
   let objectCount = 0;
   let hasVolumes = false;
   for (const o of shapes) {
@@ -470,7 +502,7 @@ export function packScene(scene: Scene, resolveTerrain: TerrainResolver, options
       materialRows.set(material, matRow);
       materialList.push(packMaterial(material));
     }
-    if (packObject(objects, objectCount, o, matRow, material, resolveTerrain, options.resolveMesh)) {
+    if (packObject(objects, objectCount, o, matRow, material, resolveTerrain, options.resolveMesh, partsOf)) {
       const flags = objects[objectCount * OBJ_TEXELS * 4 + OBJ.HEADER * 4 + 2];
       if (flags & OBJ_FLAG.VOLUME) hasVolumes = true;
       objectCount++;
@@ -493,6 +525,8 @@ export function packScene(scene: Scene, resolveTerrain: TerrainResolver, options
     materialCount: materialList.length,
     lights,
     lightCount: lightObjs.length,
+    parts: new Float32Array(parts),
+    partCount: parts.length / 4,
     dropped,
     hasVolumes,
   };

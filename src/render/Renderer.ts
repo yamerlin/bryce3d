@@ -14,7 +14,7 @@ import type { RenderProgress, MeshData, Scene } from '@/core/types';
 import { cameraUniforms } from './camera';
 import { paintFallback } from './fallback';
 import { RayTracer, type RenderTarget, type TraceUniforms } from './gl/RayTracer';
-import { SceneGPU } from './gl/SceneGPU';
+import { SceneGPU, sceneImages } from './gl/SceneGPU';
 import { PreviewQueue, type QueuedPreview } from './previewQueue';
 import { EDGE_STRONG_THRESHOLD, EDGE_THRESHOLD, filterKernel, mainQuality, previewQuality, type FilterKernel, type TraceQuality } from './quality';
 import { BandController, edgeMasked, extendPasses, passGrid, planPasses, regionToPixels, totalWork, type Pass, type Rect } from './scheduler';
@@ -135,8 +135,8 @@ export class WebGLRenderer implements RendererAPI {
     this.outputCanvas.width = 800;
     this.outputCanvas.height = 600;
     this.outputCtx = this.outputCanvas.getContext('2d');
-    this.mainScene = new SceneGPU(rt.gl, rt.terrains, rt.meshes);
-    this.previewScene = new SceneGPU(rt.gl, rt.terrains, rt.meshes);
+    this.mainScene = new SceneGPU(rt.gl, rt.terrains, rt.meshes, rt.textures);
+    this.previewScene = new SceneGPU(rt.gl, rt.terrains, rt.meshes, rt.textures);
     rt.canvas.addEventListener('webglcontextlost', this.onContextLost, false);
     rt.canvas.addEventListener('webglcontextrestored', this.onContextRestored, false);
     this.schedule();
@@ -163,6 +163,7 @@ export class WebGLRenderer implements RendererAPI {
   private pinGeometry(scene: Scene | null): void {
     this.rt.terrains.pin(scene ? terrainHeights(scene) : []);
     this.rt.meshes.pin(scene ? sceneMeshes(scene) : []);
+    this.rt.textures.pin(scene ? sceneImages(scene) : []);
   }
 
   start(scene: Scene, options: StartOptions = {}): void {
@@ -641,8 +642,8 @@ export class WebGLRenderer implements RendererAPI {
 
   private onContextRestored = (): void => {
     this.rt.init();
-    this.mainScene = new SceneGPU(this.rt.gl, this.rt.terrains, this.rt.meshes);
-    this.previewScene = new SceneGPU(this.rt.gl, this.rt.terrains, this.rt.meshes);
+    this.mainScene = new SceneGPU(this.rt.gl, this.rt.terrains, this.rt.meshes, this.rt.textures);
+    this.previewScene = new SceneGPU(this.rt.gl, this.rt.terrains, this.rt.meshes, this.rt.textures);
     this.accum = null;
     this.scratch = null;
     this.edges = null;

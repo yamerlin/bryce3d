@@ -3,8 +3,9 @@ import { useStore } from '@/core/store';
 import type { Scene } from '@/core/types';
 import { getRenderer } from '@/render';
 import { markClean } from './dirty';
-import { importModel } from './importModel';
-import { isModelFile } from '@/mesh/modelFile';
+import { decodeSceneImages } from '@/mesh/images';
+import { isImportFile } from '@/mesh/package';
+import { importModels } from './importModel';
 import { deserializeScene, deserializeSceneReport, serializeScene } from './serialize';
 
 function download(blob: Blob, filename: string) {
@@ -37,7 +38,7 @@ export function openSceneFile(): Promise<Scene | null> {
       const file = input.files?.[0];
       if (!file) return resolve(null);
       try {
-        const scene = deserializeScene(await file.text());
+        const scene = await decodeSceneImages(deserializeScene(await file.text()));
         markClean(scene);
         resolve(scene);
       } catch (e) {
@@ -78,7 +79,7 @@ const CARD_STYLE =
 let dropInstalled = false;
 
 /**
- * Open .bryce.json files and import .obj / .fbx models dropped anywhere on the window. Other drops are left to the
+ * Open .bryce.json files and import models (with their pictures, or zipped) dropped anywhere on the window. Other drops are left to the
  * element that handles them (e.g. a lab's picture well); stray file drops never navigate
  * the page away from the user's scene.
  */
@@ -105,7 +106,7 @@ export function installDropOpen(): () => void {
     title.textContent = 'Drop to open or import';
     title.style.fontSize = '16px';
     const sub = document.createElement('span');
-    sub.textContent = '.bryce.json scenes, .obj and .fbx models (undoable)';
+    sub.textContent = '.bryce.json scenes; .obj, .fbx, .glb models with their textures, or a .zip (undoable)';
     sub.style.cssText = 'font-size:12px;color:#5b5e66';
     card.append(title, sub);
     overlay.append(card);
@@ -135,18 +136,17 @@ export function installDropOpen(): () => void {
     const files = Array.from(e.dataTransfer?.files ?? []);
     const file = files.find((f) => /\.json$/i.test(f.name) || f.type === 'application/json');
     const s = useStore.getState();
-    const models = files.filter((f) => isModelFile(f.name));
-    if (!file && models.length) {
-      for (const f of models) await importModel(f);
+    if (!file && files.some((f) => isImportFile(f.name))) {
+      await importModels(files);
       return;
     }
     if (!file) {
-      s.showStatus('Drop a .bryce.json scene, or an .obj / .fbx model.');
+      s.showStatus('Drop a .bryce.json scene, or an .obj / .fbx / .glb model (or a .zip of one).');
       return;
     }
     try {
       const { scene, warnings } = deserializeSceneReport(await file.text());
-      openSceneInEditor(scene, warnings);
+      openSceneInEditor(await decodeSceneImages(scene), warnings);
     } catch (err) {
       s.showStatus(err instanceof Error ? err.message : 'That file could not be opened.');
     }

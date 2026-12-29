@@ -21,6 +21,7 @@ import {
   Scene,
   Vector3,
   WebGLRenderer,
+  type Texture,
 } from 'three';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
@@ -121,6 +122,7 @@ export class ViewportEngine {
   private lines = new LineMaterials();
   private wireGeoms = new RefCache<LineSegmentsGeometry>();
   private solidGeoms = new RefCache<BufferGeometry>();
+  private skinTextures = new RefCache<Texture>();
   private pickGeoms = new RefCache<BufferGeometry>();
   private pickMaterial = new MeshBasicMaterial({ side: DoubleSide });
   private raycaster = new Raycaster();
@@ -166,6 +168,7 @@ export class ViewportEngine {
       lines: this.lines,
       wireGeoms: this.wireGeoms,
       solidGeoms: this.solidGeoms,
+      skinTextures: this.skinTextures,
       pickGeoms: this.pickGeoms,
       pickMaterial: this.pickMaterial,
     };
@@ -296,6 +299,7 @@ export class ViewportEngine {
     this.views.clear();
     this.wireGeoms.dispose();
     this.solidGeoms.dispose();
+    this.skinTextures.dispose();
     this.pickGeoms.dispose();
     this.lines.dispose();
     this.pickMaterial.dispose();

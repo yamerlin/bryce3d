@@ -489,14 +489,17 @@ struct Hit {
   // Shading normal: n, except on models with smooth normals.
   vec3 sn;
   int part;
+  // Models: position on the triangle and its number (see hitMesh).
+  vec3 tri;
 };
 
 // Surface intersection with object row i (volumes are skipped). n is the world normal.
-bool hitObject(int i, vec3 ro, vec3 rd, float tmax, bool shadow, out float t, out vec3 n, out vec3 sn, out int part) {
+bool hitObject(int i, vec3 ro, vec3 rd, float tmax, bool shadow, out float t, out vec3 n, out vec3 sn, out int part, out vec3 tri) {
   t = INF;
   n = vec3(0.0, 1.0, 0.0);
   sn = n;
   part = 0;
+  tri = vec3(0.0);
   vec4 hdr = objFetch(i, OBJ_HEADER);
   int type = int(hdr.x);
   int flags = int(hdr.z);
@@ -538,7 +541,7 @@ bool hitObject(int i, vec3 ro, vec3 rd, float tmax, bool shadow, out float t, ou
     tt = hitTerrain(o, d, 0.0, tmax, objFetch(i, OBJ_P0), objFetch(i, OBJ_P1), type == T_LATTICE, no);
   } else if (type == T_TORUS || type == T_STONE || type == T_TREE) {
     tt = hitSDF(type, o, d, 0.0, tmax, objFetch(i, OBJ_P0), objFetch(i, OBJ_P1), Q_SDF_STEPS, no, part);
-  } else if (type == T_MESH) tt = hitMesh(o, d, 0.0, tmax, objFetch(i, OBJ_P0), shadow, no, so);
+  } else if (type == T_MESH) tt = hitMesh(o, d, 0.0, tmax, objFetch(i, OBJ_P0), shadow, no, so, tri);
   if (tt >= tmax) return false;
   t = tt;
   n = normalize(no.x * r0.xyz + no.y * r1.xyz + no.z * r2.xyz);
@@ -555,13 +558,15 @@ Hit sceneQuery(vec3 ro, vec3 rd, float tmax, bool shadow, out vec3 att) {
   h.n = vec3(0.0, 1.0, 0.0);
   h.sn = h.n;
   h.part = 0;
+  h.tri = vec3(0.0);
   att = vec3(1.0);
   for (int i = 0; i < min(uObjectCount, MAX_OBJECT_ROWS); i++) {
     float t;
     vec3 n;
     vec3 sn;
     int part;
-    if (!hitObject(i, ro, rd, h.t, shadow, t, n, sn, part)) continue;
+    vec3 tri;
+    if (!hitObject(i, ro, rd, h.t, shadow, t, n, sn, part, tri)) continue;
     if (shadow) {
       vec4 hdr = objFetch(i, OBJ_HEADER);
       if ((int(hdr.z) & FLAG_TRANSPARENT) == 0) {
@@ -580,6 +585,7 @@ Hit sceneQuery(vec3 ro, vec3 rd, float tmax, bool shadow, out vec3 att) {
       h.n = n;
       h.sn = sn;
       h.part = part;
+      h.tri = tri;
     }
   }
   return h;

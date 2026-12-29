@@ -187,7 +187,7 @@ function coldCompile(): Promise<unknown> {
   const created = RayTracer.create({ salt: 1 + Math.random() });
   if (!('tracer' in created)) return Promise.resolve(created);
   const rt = created.tracer;
-  const scene = new SceneGPU(rt.gl, rt.terrains, rt.meshes);
+  const scene = new SceneGPU(rt.gl, rt.terrains, rt.meshes, rt.textures);
   const t0 = performance.now();
   let maxCall = 0;
   let maxGap = 0;

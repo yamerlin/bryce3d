@@ -136,8 +136,10 @@ function materialsSpec(): LibrarySpec {
     apply: () => {
       const ids = materialTargets();
       if (!ids.length) return;
-      useStore.getState().setMaterial(ids, { ...cloneMaterial(p.material), name: p.name });
-      status(`Applied "${p.name}" to ${ids.length} object${ids.length > 1 ? 's' : ''}`);
+      const s = useStore.getState();
+      const skinned = s.scene.objects.some((o) => ids.includes(o.id) && o.skin?.enabled);
+      s.setMaterial(ids, { ...cloneMaterial(p.material), name: p.name });
+      status(`Applied "${p.name}" to ${ids.length} object${ids.length > 1 ? 's' : ''}${skinned ? ' (model textures off)' : ''}`);
     },
   }));
   return {

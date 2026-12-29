@@ -6,6 +6,7 @@
  */
 import { useStore } from '@/core/store';
 import type { Scene } from '@/core/types';
+import { decodeSceneImages } from '@/mesh/images';
 import { autosaveModelKeys, loadAutosave, startAutosave } from './autosave';
 import { markClean } from './dirty';
 import { installDropOpen } from './files';
@@ -51,9 +52,10 @@ export async function bootScene(): Promise<void> {
     const models = keys.length ? await loadModels(keys) : undefined;
     const saved = loadAutosave(models);
     if (saved) {
+      await decodeSceneImages(saved);
       s.loadScene(saved);
       const lost = keys.length - (models?.size ?? 0);
-      s.showStatus(`Welcome back: "${saved.name}" restored${lost ? `, without ${lost} 3D model${lost > 1 ? 's' : ''} this browser no longer has` : ''}.`);
+      s.showStatus(`Welcome back: "${saved.name}" restored${lost ? `, without ${lost} model or texture file${lost > 1 ? 's' : ''} this browser no longer has` : ''}.`);
     }
   }
   if (location.hash === '#new') clearHash();

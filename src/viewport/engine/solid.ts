@@ -18,16 +18,20 @@ import {
   Mesh,
   MeshPhongMaterial,
   PlaneGeometry,
+  RepeatWrapping,
   SRGBColorSpace,
   ShaderMaterial,
   SphereGeometry,
+  Texture,
   TorusGeometry,
   Uint32BufferAttribute,
 } from 'three';
 import { clamp, lerp, rgbToLinear, smoothstep, v3 } from '@/core/math';
 import { decodeNormal } from '@/mesh/octNormal';
-import type { Material, MeshData, RGB, SceneObject, Sky, TerrainData, Vec3 } from '@/core/types';
+import { decodedImage } from '@/mesh/images';
+import type { Material, MeshData, MeshImage, MeshSkin, RGB, SceneObject, Sky, TerrainData, Vec3 } from '@/core/types';
 import { terrainGridMesh } from '../terrainShapes';
+import type { RefCache } from './refCache';
 import { stoneRadius, treeLayout } from '../wireShapes';
 
 const mix = (a: RGB, b: RGB, t: number): RGB => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
@@ -135,9 +139,42 @@ export function meshSolidGeometry(m: MeshData): BufferGeometry {
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(m.positions, 3));
   g.setAttribute('normal', new BufferAttribute(normals, 3));
+  if (m.uvs) g.setAttribute('uv', new BufferAttribute(m.uvs, 2));
+  if (m.colors) {
+    const colors = new Float32Array(m.colors.length * 3);
+    const c = new Color();
+    m.colors.forEach((hex, i) => c.setHex(hex).toArray(colors, i * 3));
+    g.setAttribute('color', new BufferAttribute(colors, 3));
+  }
   g.setIndex(new BufferAttribute(m.indices, 1));
+  m.parts?.forEach((p, i) => g.addGroup(p.start * 3, p.count * 3, i));
   return g;
 }
+
+/** A model's own colors and textures over its Bryce material, one material per part. */
+export function skinMaterials(m: Material, skin: MeshSkin, painted: boolean, textures: RefCache<Texture>): MeshPhongMaterial[] {
+  return skin.parts.map(({ color, image }) => {
+    const out = solidMaterial(m, { doubleSided: true, vertexColors: painted });
+    out.color = srgb(color);
+    out.emissive.multiply(out.color);
+    const bitmap = image && decodedImage(image);
+    if (bitmap) {
+      out.map = textures.acquire(image, '', () => {
+        const t = new Texture(bitmap);
+        t.flipY = false;
+        t.colorSpace = SRGBColorSpace;
+        t.wrapS = t.wrapT = RepeatWrapping;
+        t.anisotropy = 4;
+        t.needsUpdate = true;
+        return t;
+      });
+    }
+    return out;
+  });
+}
+
+/** Pictures skinMaterials() acquired, to release. */
+export const skinTextures = (skin: MeshSkin): MeshImage[] => skin.parts.flatMap(({ image }) => (image && decodedImage(image) ? [image] : []));
 
 /** Tree stand-in: tapered trunk and a crown shaped by the crown type. */
 export function treeSolidGeometries(o: SceneObject): { trunk: BufferGeometry; crown: BufferGeometry } {

@@ -77,3 +77,7 @@
 @media (max-width: 760px) {
   .shortcuts { column-count: 1; }
 }
+
+.model-parts { display: grid; gap: 6px; max-height: 210px; overflow-y: auto; padding-right: 6px; }
+.model-parts__row { display: flex; align-items: center; gap: 10px; }
+.model-parts__name { flex: 1; min-width: 0; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -16,6 +16,8 @@ import type {
   Material,
   MaterialChannel,
   MeshData,
+  MeshImage,
+  MeshSkin,
   ObjectType,
   RenderSettings,
   RGB,
@@ -30,6 +32,7 @@ import type {
 } from '@/core/types';
 import { defaultMaterialFor } from '@/materials/defaults';
 import { normalizeMesh } from '@/mesh/build';
+import { normalizeImage } from '@/mesh/images';
 import { defaultSky } from '@/sky/defaults';
 import { createTerrainData, heightsFromRecipe, resampleHeights } from '@/terrain';
 
@@ -336,7 +339,30 @@ export function normalizeTerrain(raw: unknown, seedHint: number, warn: (w: strin
   return out;
 }
 
-function normalizeObject(raw: unknown, index: number, usedIds: Set<string>, meshOf: (raw: unknown) => MeshData | null, warn: (w: string) => void): SceneObject | null {
+/** File entries that objects refer to by number, each validated once. */
+interface Shared {
+  meshOf: (raw: unknown) => MeshData | null;
+  imageOf: (raw: unknown) => MeshImage | null;
+}
+
+function normalizeSkin(raw: unknown, mesh: MeshData, imageOf: Shared['imageOf'], warn: (w: string) => void): MeshSkin | undefined {
+  if (!isObj(raw) || !mesh.parts || !Array.isArray(raw.parts)) return undefined;
+  const rawParts: unknown[] = raw.parts;
+  let lost = false;
+  const parts = mesh.parts.map((_, i): MeshSkin['parts'][number] => {
+    const p = isObj(rawParts[i]) ? rawParts[i] : {};
+    const color = rgb(p.color, [1, 1, 1]);
+    const image = p.image === undefined || !mesh.uvs ? null : imageOf(p.image);
+    if (p.image !== undefined && !image) lost = true;
+    return image ? { color, image } : { color };
+  });
+  if (lost) warn('A texture of a 3D model is missing or damaged; its plain color is used.');
+  const listed = (Array.isArray(raw.images) ? raw.images.slice(0, 1024) : []).map(imageOf);
+  const images = [...new Set([...listed, ...parts.map((p) => p.image)])].filter((i) => !!i);
+  return { enabled: raw.enabled !== false, parts, images };
+}
+
+function normalizeObject(raw: unknown, index: number, usedIds: Set<string>, { meshOf, imageOf }: Shared, warn: (w: string) => void): SceneObject | null {
   if (!isObj(raw)) return null;
   if (typeof raw.type !== 'string' || !(OBJECT_TYPES as readonly string[]).includes(raw.type)) {
     warn(`Skipped an object of unknown type${typeof raw.type === 'string' ? ` "${raw.type.slice(0, 30)}"` : ''}.`);
@@ -376,7 +402,11 @@ function normalizeObject(raw: unknown, index: number, usedIds: Set<string>, mesh
   }
   if (isLight(type)) o.light = normalizeLight(raw.light, type);
   if (isTerrainLike(type)) o.terrain = normalizeTerrain(raw.terrain, seed, warn);
-  if (mesh) o.mesh = mesh;
+  if (mesh) {
+    o.mesh = mesh;
+    const skin = normalizeSkin(raw.skin, mesh, imageOf, warn);
+    if (skin) o.skin = skin;
+  }
   return o;
 }
 
@@ -402,16 +432,19 @@ export function normalizeSceneReport(raw: unknown): NormalizeReport {
   const used = new Set<string>();
   const objects: SceneObject[] = [];
   // Files list each model once ("models") and objects refer to it by number; copies keep sharing it.
-  const models: unknown[] = Array.isArray(src.models) ? src.models : [];
-  const meshes = new Map<unknown, MeshData | null>();
-  const meshOf = (m: unknown): MeshData | null => {
-    const data = isObj(m) && typeof m.ref === 'number' ? models[m.ref] : m;
-    let mesh = meshes.get(data);
-    if (mesh === undefined) meshes.set(data, (mesh = normalizeMesh(data)));
-    return mesh;
+  const shared = <T>(list: unknown, normalize: (raw: unknown) => T | null) => {
+    const items: unknown[] = Array.isArray(list) ? list : [];
+    const done = new Map<unknown, T | null>();
+    return (m: unknown): T | null => {
+      const data = isObj(m) && typeof m.ref === 'number' ? items[m.ref] : m;
+      let item = done.get(data);
+      if (item === undefined) done.set(data, (item = normalize(data)));
+      return item;
+    };
   };
+  const files: Shared = { meshOf: shared(src.models, normalizeMesh), imageOf: shared(src.images, normalizeImage) };
   src.objects.slice(0, MAX_OBJECTS).forEach((o, i) => {
-    const obj = normalizeObject(o, i, used, meshOf, warn);
+    const obj = normalizeObject(o, i, used, files, warn);
     if (obj) objects.push(obj);
   });
   const scene: Scene = {

@@ -5,6 +5,9 @@
  * Node (4 texels): child A min + ref, child A max, child B min + ref, child B max.
  *   ref >= 0: node index; ref < 0: leaf, -ref = first triangle * 8 + triangle count.
  * Triangle (3 texels): corner position + packed normal (mesh/octNormal.ts).
+ * Surface (2 texels per triangle, only for models with parts): uv0, uv1; uv2, part,
+ *   distance from the first surface record to the painted colors / 2 (0 = none).
+ * Painted colors (1 texel per triangle, only for models that have them): 0xrrggbb of each corner.
  */
 import type { MeshData } from '@/core/types';
 
@@ -22,6 +25,8 @@ export interface PreparedMesh {
   rows: number;
   /** Texel (from the start of the mesh) where triangles begin. */
   triangleOffset: number;
+  /** Texel where the surface records begin, or -1. */
+  surfaceOffset: number;
 }
 
 const cache = new WeakMap<MeshData, PreparedMesh>();
@@ -162,7 +167,8 @@ export function prepareMesh(m: MeshData): PreparedMesh {
   }
 
   const triangleOffset = nodes.length / 4;
-  const rows = Math.ceil((triangleOffset + n * 3) / MESH_TEX_WIDTH);
+  const surfaceOffset = m.parts ? triangleOffset + n * 3 : -1;
+  const rows = Math.ceil((triangleOffset + n * (m.parts ? (m.colors ? 6 : 5) : 3)) / MESH_TEX_WIDTH);
   const data = new Float32Array(rows * MESH_TEX_WIDTH * 4);
   data.set(nodes);
   let w = nodes.length;
@@ -175,7 +181,21 @@ export function prepareMesh(m: MeshData): PreparedMesh {
       data[w++] = normals[v];
     }
   }
-  const out = { data, rows, triangleOffset };
+  if (m.parts) {
+    const partOf = new Uint16Array(n);
+    m.parts.forEach((p, i) => partOf.fill(i, p.start, p.start + p.count));
+    for (let i = 0; i < n; i++, w += 8) {
+      for (let c = 0; c < 3 && m.uvs; c++) {
+        const v = indices[order[i] * 3 + c];
+        data[w + c * 2] = m.uvs[v * 2];
+        data[w + c * 2 + 1] = m.uvs[v * 2 + 1];
+      }
+      data[w + 6] = partOf[order[i]];
+      data[w + 7] = m.colors ? n : 0;
+    }
+    for (let i = 0; i < n && m.colors; i++, w += 4) for (let c = 0; c < 3; c++) data[w + c] = m.colors[indices[order[i] * 3 + c]];
+  }
+  const out = { data, rows, triangleOffset, surfaceOffset };
   cache.set(m, out);
   return out;
 }

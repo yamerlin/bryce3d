@@ -176,6 +176,36 @@ export interface MeshData {
   proportions: Vec3;
   /** File name it was imported from. */
   source?: string;
+  /** Texture coordinates (uv per vertex, v = 0 at the top of the image), when the file has them. */
+  uvs?: Float32Array;
+  /** Color painted on each vertex (0xrrggbb, sRGB), when the file has them: multiplies the part's color and texture. */
+  colors?: Uint32Array;
+  /** The file's materials, as consecutive runs covering all triangles in order. */
+  parts?: MeshPart[];
+}
+
+export interface MeshPart {
+  name: string;
+  /** First triangle and number of triangles. */
+  start: number;
+  count: number;
+}
+
+/** An encoded picture (PNG, JPEG, ...) used as a model texture. Immutable, compared by identity. */
+export interface MeshImage {
+  name: string;
+  /** MIME type. */
+  type: string;
+  bytes: Uint8Array;
+}
+
+/** Colors and textures of an imported model: they replace the material's diffuse color. */
+export interface MeshSkin {
+  enabled: boolean;
+  /** One per MeshData.parts entry. An image is multiplied by the color. */
+  parts: { color: RGB; image?: MeshImage }[];
+  /** Every image that can be picked for a part. */
+  images: MeshImage[];
 }
 
 export interface SceneObject {
@@ -199,6 +229,8 @@ export interface SceneObject {
   terrain?: TerrainData;
   /** Present for 'mesh'. */
   mesh?: MeshData;
+  /** Optional for 'mesh'. */
+  skin?: MeshSkin;
 }
 
 // ---------------------------------------------------------------------------
