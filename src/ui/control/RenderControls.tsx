@@ -1,4 +1,4 @@
-/** Render controls: the big glossy render ball (stop while rendering) with a progress ring, Resume, Clear & Render, and the options triangle. */
+/** Render controls: the big glossy render ball (pause while rendering) with a progress ring, Resume, Clear & Render, and the options triangle. */
 import { useStore } from '@/core/store';
 import type { RenderQuality } from '@/core/types';
 import { Icon3D, IconButton, TriangleMenu, type MenuItem } from '@/ui/kit';
@@ -37,7 +37,7 @@ export function RenderControls() {
         <Icon3D kind="renderResume" size={30} />
       </IconButton>
       <div className="render-ball">
-        <IconButton hint={rendering ? `Stop Render (${Math.round(fraction * 100)}%)` : 'Render (Ctrl+R)'} size={64} active={rendering} onClick={toggleRender}>
+        <IconButton hint={rendering ? `Pause Render (${Math.round(fraction * 100)}%)` : 'Render (Ctrl+R)'} size={64} active={rendering} onClick={toggleRender}>
           <Icon3D kind={rendering ? 'stop' : 'render'} size={rendering ? 40 : 60} />
         </IconButton>
         {showRing && (

@@ -108,9 +108,9 @@ export const SHORTCUT_GROUPS: { title: string; items: [string, string][] }[] = [
   {
     title: 'Rendering',
     items: [
-      ['Ctrl/⌘ R', 'Render (again to stop)'],
+      ['Ctrl/⌘ R', 'Render (again to pause)'],
       ['Ctrl/⌘ Alt R', 'Clear and render'],
-      ['Esc', 'Stop rendering'],
+      ['Esc', 'Pause rendering'],
     ],
   },
   {

@@ -174,6 +174,12 @@ export function stopRender(): void {
   getRenderer().stop();
 }
 
+/** Give up on the current render: unlike a pause it cannot be resumed, and its image is dropped. */
+export function cancelRender(): void {
+  getRenderer().clear();
+  status('Render canceled');
+}
+
 export function toggleRender(): void {
   if (store().render.status === 'rendering') stopRender();
   else startRender();

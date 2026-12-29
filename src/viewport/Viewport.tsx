@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '@/core/store';
 import { getRenderer } from '@/render';
+import { cancelRender } from '@/ui/actions';
 import { ViewportEngine } from './engine/Engine';
 import { VIEW_LABELS } from './projection';
 import { useViewport } from './viewState';
@@ -110,13 +111,16 @@ function RenderProgress() {
           </span>
           {status === 'rendering' ? (
             <button type="button" onClick={() => getRenderer().stop()} onPointerDown={(e) => e.stopPropagation()}>
-              Stop
+              Pause
             </button>
           ) : (
             <button type="button" onClick={() => getRenderer().resume()} onPointerDown={(e) => e.stopPropagation()}>
               Resume
             </button>
           )}
+          <button type="button" title="Give up on this render and clear its image" onClick={cancelRender} onPointerDown={(e) => e.stopPropagation()}>
+            Cancel
+          </button>
         </>
       ) : (
         <span className="bv-progress__pct">{flash}</span>

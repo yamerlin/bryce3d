@@ -13,6 +13,7 @@ import {
   deleteSelection,
   duplicateSelection,
   editSelected,
+  cancelRender,
   exportRender,
   landSelection,
   newScene,
@@ -41,6 +42,7 @@ function useMenus(): { id: string; label: string; items: MenuItem[] }[] {
   const canRedo = useStore((s) => s.future.length > 0);
   const hasSel = useStore((s) => s.selection.length > 0);
   const skin = useStore((s) => s.ui.skin);
+  const rendering = useStore((s) => s.render.status === 'rendering' || s.render.status === 'paused');
   const under = useStore((s) => s.ui.showRenderUnderWireframe);
   const s = useStore.getState();
   return [
@@ -55,6 +57,7 @@ function useMenus(): { id: string; label: string; items: MenuItem[] }[] {
         { label: 'Share Link…', onSelect: () => s.openDialog('share') },
         { divider: true, label: '' },
         { label: 'Render', shortcut: `${mod}R`, onSelect: startRender },
+        { label: 'Cancel Render', disabled: !rendering, onSelect: cancelRender },
         { label: 'Export Render as PNG', onSelect: exportRender },
         { label: 'Render Settings…', onSelect: () => s.openDialog('renderSettings') },
         { divider: true, label: '' },
