@@ -1,4 +1,4 @@
-name: Deploy to GitHub Pages
+name: Build & Deploy Bryce3D to VPS (Nginx)
 
 on:
   push:
@@ -7,16 +7,20 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
+# Never interrupt a deployment halfway through its upload.
 concurrency:
-  group: pages
-  cancel-in-progress: true
+  group: deploy-vps
+  cancel-in-progress: false
 
 jobs:
-  build:
+  build-and-deploy:
     runs-on: ubuntu-latest
+
+    env:
+      LOCAL_BUILD_PATH: 'dist/'
+      REMOTE_DEPLOY_PATH: '/srv/www/bryce3d'
+
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -36,26 +40,20 @@ jobs:
       - name: Test
         run: npm test
 
-      # The build uses a relative base, so the same output works at
-      # https://<user>.github.io/<repo>/ and at the root of a Vercel domain.
+      # The build uses a relative base, so the same output works at the root of
+      # a (sub)domain and under a subpath such as /bryce3d/.
       - name: Build
         run: npm run build
 
-      - name: Configure Pages
-        uses: actions/configure-pages@v6
-
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v5
-        with:
-          path: dist
-
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
+      # Copies the built files to the VPS using SCP. strip_components drops the
+      # leading "dist/", so index.html lands directly in REMOTE_DEPLOY_PATH.
       - name: Deploy
-        id: deployment
-        uses: actions/deploy-pages@v5
+        uses: appleboy/scp-action@v1
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          port: ${{ secrets.SSH_PORT }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          source: ${{ env.LOCAL_BUILD_PATH }}
+          target: ${{ env.REMOTE_DEPLOY_PATH }}
+          strip_components: 1
