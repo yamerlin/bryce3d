@@ -5,6 +5,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '@/core/store';
+import { pickModels } from '@/io/importModel';
 import type { Skin } from '@/core/types';
 import { MenuList, Popover, type MenuItem } from '@/ui/kit';
 import {
@@ -49,6 +50,7 @@ function useMenus(): { id: string; label: string; items: MenuItem[] }[] {
       items: [
         { label: 'New Scene', shortcut: `${mod}N`, onSelect: newScene },
         { label: 'Open…', shortcut: `${mod}O`, onSelect: openScene },
+        { label: 'Import 3D Model (OBJ, FBX)…', onSelect: pickModels },
         { label: 'Save', shortcut: `${mod}S`, onSelect: saveScene },
         { label: 'Share Link…', onSelect: () => s.openDialog('share') },
         { divider: true, label: '' },

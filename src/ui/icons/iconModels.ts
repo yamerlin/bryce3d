@@ -3,7 +3,7 @@
  * ray-traced palette icons: glossy primitives, rocky chunks, rippled water, glowing lights
  * and chunky tool glyphs. Each builder returns a model roughly inside [-1, 1]^3.
  */
-import { AdditiveBlending, Color, ConeGeometry, DoubleSide, ExtrudeGeometry, MeshBasicMaterial, PlaneGeometry, Shape, type Object3D } from 'three';
+import { AdditiveBlending, Color, ConeGeometry, DoubleSide, ExtrudeGeometry, IcosahedronGeometry, MeshBasicMaterial, PlaneGeometry, Shape, type Object3D } from 'three';
 import type { IconKind } from './iconKinds';
 import {
   arrow,
@@ -280,6 +280,9 @@ export function buildIcon(kind: IconKind, theme: IconTheme): IconSpec {
       return { root: mesh(rockGeometry(4), vertexColored(0.75), [0, 0, 0], [0.3, 0.5, 0], [1, 0.8, 0.9]), elevation: 24 };
     case 'tree':
       return { root: treeModel(), elevation: 14 };
+
+    case 'mesh':
+      return { root: mesh(new IcosahedronGeometry(1, 1), glossy(theme.object, { flatShading: true }), [0, 0, 0], [0.2, 0.3, 0]), elevation: 20 };
 
     // lights ------------------------------------------------------------------------
     case 'radialLight': {

@@ -5,6 +5,7 @@
  */
 import {
   BoxGeometry,
+  BufferAttribute,
   BufferGeometry,
   CircleGeometry,
   ConeGeometry,
@@ -33,6 +34,7 @@ import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import { DEG, clamp, objectMatrix } from '@/core/math';
 import { isInfinitePlane, isLight, isTerrainLike } from '@/core/objects';
+import { meshProxy, meshWire } from '@/mesh/proxy';
 import type { InfinitePlaneType, SceneObject, TerrainData } from '@/core/types';
 import { projectPoint, worldPerPixel, type ViewInfo } from '../projection';
 import { terrainGridMesh, terrainWire, wireLineCount } from '../terrainShapes';
@@ -55,7 +57,7 @@ import type { LineMaterials } from './lineMaterials';
 import { PLANE_OPACITY, SHADOW_COLOR, SUBMERGED_PLANE_FACTOR, wireColor } from './palette';
 import { PlaneGrid } from './planeGrid';
 import type { RefCache } from './refCache';
-import { materialLookKey, polarPlaneGeometry, previewColor, primitiveSolid, solidMaterial, terrainSolidGeometry, treeSolidGeometries } from './solid';
+import { materialLookKey, polarPlaneGeometry, previewColor, meshSolidGeometry, primitiveSolid, solidMaterial, terrainSolidGeometry, treeSolidGeometries } from './solid';
 
 export interface ViewDeps {
   wireScene: ThreeScene;
@@ -137,6 +139,10 @@ function wireSpec(o: SceneObject, terrainLines: number): { ref: CacheRef; build:
         build: () => terrainWire(t, o.type === 'lattice', lines),
       };
     }
+    case 'mesh': {
+      const m = o.mesh;
+      return m ? { ref: { key: m, sub: 'wire' }, build: () => meshWire(m) } : { ref: { key: 'cube', sub: '' }, build: cubeWire };
+    }
     case 'radialLight':
       return { ref: { key: 'radialLight', sub: '' }, build: radialLightGlyph };
     case 'spotLight':
@@ -185,6 +191,21 @@ function pickSpec(o: SceneObject): { ref: CacheRef; build: () => BufferGeometry 
         build: () => gridGeometry(t, o.type === 'lattice', 33),
       };
     }
+    case 'mesh': {
+      const m = o.mesh;
+      if (!m) break;
+      return {
+        ref: { key: m, sub: 'pick' },
+        build: () => {
+          const p = meshProxy(m);
+          const g = new BufferGeometry();
+          g.setAttribute('position', new BufferAttribute(p.positions, 3));
+          g.setIndex(new BufferAttribute(p.indices, 1));
+          g.computeBoundingSphere();
+          return g;
+        },
+      };
+    }
     default:
       break;
   }
@@ -207,6 +228,7 @@ const shapeChanged = (a: SceneObject, b: SceneObject) =>
   a.torus !== b.torus ||
   a.stone !== b.stone ||
   a.tree !== b.tree ||
+  a.mesh !== b.mesh ||
   (isLight(a.type) && a.light?.coneAngle !== b.light?.coneAngle);
 
 const _m = new Matrix4();
@@ -484,6 +506,13 @@ export class ObjectView {
       const g = new Group();
       g.add(new Mesh(trunk, trunkMat), new Mesh(crown, crownMat));
       root = g;
+    } else if (o.type === 'mesh' && o.mesh && !o.showAsBox) {
+      const m = o.mesh;
+      const geom = d.solidGeoms.acquire(m, 'solid', () => meshSolidGeometry(m));
+      this.solidRefs.push({ key: m, sub: 'solid' });
+      const mat = solidMaterial(o.material, { doubleSided: true });
+      this.solidMaterials.push(mat);
+      root = new Mesh(geom, mat);
     } else {
       const spec = primitiveSolid(o) ?? primitiveSolid({ ...o, type: 'cube' })!;
       const geom = d.solidGeoms.acquire(spec.key, '', spec.build);

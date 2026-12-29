@@ -17,6 +17,7 @@ export const OBJECT_LABELS: Record<ObjectType, string> = {
   lattice: 'Symmetrical Lattice',
   stone: 'Stone',
   tree: 'Tree',
+  mesh: '3D Model',
   radialLight: 'Radial Light',
   spotLight: 'Spotlight',
   squareSpotLight: 'Square Spotlight',
@@ -30,6 +31,7 @@ export const OBJECT_BASE_NAMES: Record<ObjectType, string> = {
   ground: 'Ground',
   cloud: 'Cloud',
   lattice: 'Lattice',
+  mesh: 'Model',
 };
 
 export const PRIMITIVE_TYPES: PrimitiveType[] = ['sphere', 'cube', 'cylinder', 'cone', 'torus', 'pyramid', 'disc', 'square'];
@@ -52,5 +54,6 @@ export const SELECTION_GROUPS: { id: string; label: string; types: ObjectType[] 
   { id: 'primitives', label: 'Primitives', types: PRIMITIVE_TYPES },
   { id: 'stones', label: 'Stones', types: ['stone'] },
   { id: 'trees', label: 'Trees', types: ['tree'] },
+  { id: 'models', label: '3D Models', types: ['mesh'] },
   { id: 'lights', label: 'Lights', types: LIGHT_TYPES },
 ];

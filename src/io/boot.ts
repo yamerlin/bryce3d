@@ -6,9 +6,10 @@
  */
 import { useStore } from '@/core/store';
 import type { Scene } from '@/core/types';
-import { loadAutosave, startAutosave } from './autosave';
+import { autosaveModelKeys, loadAutosave, startAutosave } from './autosave';
 import { markClean } from './dirty';
 import { installDropOpen } from './files';
+import { loadModels, pruneModels } from './modelStore';
 import { hasShareHash, readShareHash } from './share';
 
 const clearHash = () => history.replaceState(null, '', location.pathname + location.search);
@@ -41,20 +42,24 @@ function openShared(hash: string, keepHistory: boolean): boolean {
   return true;
 }
 
-export function bootScene(): void {
+export async function bootScene(): Promise<void> {
   const s = useStore.getState();
   const fresh = new URLSearchParams(location.search).has('fresh') || location.hash === '#new';
   const opened = openShared(location.hash, false);
   if (!opened && !fresh) {
-    const saved = loadAutosave();
+    const keys = autosaveModelKeys();
+    const models = keys.length ? await loadModels(keys) : undefined;
+    const saved = loadAutosave(models);
     if (saved) {
       s.loadScene(saved);
-      s.showStatus(`Welcome back: "${saved.name}" restored.`);
+      const lost = keys.length - (models?.size ?? 0);
+      s.showStatus(`Welcome back: "${saved.name}" restored${lost ? `, without ${lost} 3D model${lost > 1 ? 's' : ''} this browser no longer has` : ''}.`);
     }
   }
   if (location.hash === '#new') clearHash();
   markClean();
   startAutosave();
+  void pruneModels(autosaveModelKeys());
   installDropOpen();
   // a share link pasted into the address bar of an open tab only changes the hash
   window.addEventListener('hashchange', () => openShared(location.hash, true));

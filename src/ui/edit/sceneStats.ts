@@ -24,6 +24,7 @@ export function polygonEstimate(o: SceneObject): number {
     const tris = 2 * (n - 1) * (n - 1);
     return o.type === 'lattice' ? tris * 2 : tris;
   }
+  if (o.mesh) return o.mesh.indices.length / 3;
   return PRIMITIVE_POLYS[o.type] ?? 100;
 }
 

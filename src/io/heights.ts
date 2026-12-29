@@ -35,6 +35,21 @@ export function base64ToF32(b64: string): Float32Array {
   return out;
 }
 
+export function u32ToBase64(a: Uint32Array): string {
+  const view = new DataView(new ArrayBuffer(a.length * 4));
+  for (let i = 0; i < a.length; i++) view.setUint32(i * 4, a[i], true);
+  return bytesToBase64(new Uint8Array(view.buffer));
+}
+
+export function base64ToU32(b64: string): Uint32Array {
+  const bytes = base64ToBytes(b64);
+  if (bytes.length % 4) throw new Error('Uint32 data has a bad length.');
+  const view = new DataView(bytes.buffer);
+  const out = new Uint32Array(bytes.length / 4);
+  for (let i = 0; i < out.length; i++) out[i] = view.getUint32(i * 4, true);
+  return out;
+}
+
 /** Heights (0..1) quantized to 16 bits: plenty for rendering, half the size of Float32. */
 export function heightsToU16Base64(h: Float32Array): string {
   const view = new DataView(new ArrayBuffer(h.length * 2));

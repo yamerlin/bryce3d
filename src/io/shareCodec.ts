@@ -7,6 +7,7 @@
  * - identical materials are stored once and referenced by index;
  * - terrains with a recipe store only the recipe; hand-made ones store 8-bit heights
  *   downsampled to at most `terrainDetail` squared;
+ * - imported 3D models are left out: their geometry does not fit in a URL;
  * - object ids are dropped (fresh ids are made on load).
  */
 import { OBJECT_BASE_NAMES, isLight, isTerrainLike } from '@/core/objects';
@@ -270,7 +271,7 @@ export function packScene(scene: Scene, options: PackOptions = {}): PackedScene 
     n: scene.name,
     c: [...cam.position, ...cam.target, cam.roll, cam.fov].map(rnd),
     m: materials,
-    o: scene.objects.map((o) => packObject(o, materialIndex, detail)),
+    o: scene.objects.filter((o) => o.type !== 'mesh').map((o) => packObject(o, materialIndex, detail)),
   };
   if (Object.keys(k).length) out.k = k;
   const r = diff(scene.render, RENDER_BASE);

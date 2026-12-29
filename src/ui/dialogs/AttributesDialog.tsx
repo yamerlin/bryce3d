@@ -22,6 +22,7 @@ function shapeTabLabel(o: SceneObject): string | null {
   if (o.type === 'tree') return 'Tree';
   if (isLight(o.type)) return 'Light';
   if (isTerrainLike(o.type)) return 'Terrain';
+  if (o.mesh) return 'Model';
   return null;
 }
 
@@ -248,6 +249,25 @@ function ShapeTab({ o, update, commit }: { o: SceneObject; update: (p: Partial<S
         >
           Open the Terrain Editor…
         </Button>
+      </div>
+    );
+  }
+  if (o.mesh) {
+    const m = o.mesh;
+    const s = o.transform.scale;
+    return (
+      <div className="dlg-section">
+        <p>
+          {m.source ? `${m.source} · ` : ''}
+          {(m.indices.length / 3).toLocaleString('en-US')} triangles
+        </p>
+        <Button
+          hint="Undo any stretching: back to the proportions of the imported file, at the current overall size"
+          onClick={() => update({ transform: { ...o.transform, scale: m.proportions.map((p) => p * Math.max(...s)) as Vec3 } })}
+        >
+          Restore proportions
+        </Button>
+        {!m.closed && <p className="dlg-note">This model is not watertight: transparent materials treat it as a thin sheet, without refraction.</p>}
       </div>
     );
   }

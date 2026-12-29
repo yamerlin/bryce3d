@@ -10,7 +10,7 @@
  */
 import type { PreviewOptions, RendererAPI, StartOptions } from '@/core/renderApi';
 import { useStore } from '@/core/store';
-import type { RenderProgress, Scene } from '@/core/types';
+import type { RenderProgress, MeshData, Scene } from '@/core/types';
 import { cameraUniforms } from './camera';
 import { paintFallback } from './fallback';
 import { RayTracer, type RenderTarget, type TraceUniforms } from './gl/RayTracer';
@@ -93,6 +93,10 @@ function terrainHeights(scene: Scene): Float32Array[] {
   return scene.objects.filter((o) => !o.hidden && (o.type === 'terrain' || o.type === 'lattice') && o.terrain?.heights instanceof Float32Array).map((o) => o.terrain!.heights);
 }
 
+function sceneMeshes(scene: Scene): MeshData[] {
+  return scene.objects.flatMap((o) => (!o.hidden && o.mesh ? [o.mesh] : []));
+}
+
 export class WebGLRenderer implements RendererAPI {
   readonly outputCanvas: HTMLCanvasElement;
   private _supported = true;
@@ -131,8 +135,8 @@ export class WebGLRenderer implements RendererAPI {
     this.outputCanvas.width = 800;
     this.outputCanvas.height = 600;
     this.outputCtx = this.outputCanvas.getContext('2d');
-    this.mainScene = new SceneGPU(rt.gl, rt.terrains);
-    this.previewScene = new SceneGPU(rt.gl, rt.terrains);
+    this.mainScene = new SceneGPU(rt.gl, rt.terrains, rt.meshes);
+    this.previewScene = new SceneGPU(rt.gl, rt.terrains, rt.meshes);
     rt.canvas.addEventListener('webglcontextlost', this.onContextLost, false);
     rt.canvas.addEventListener('webglcontextrestored', this.onContextRestored, false);
     this.schedule();
@@ -155,6 +159,12 @@ export class WebGLRenderer implements RendererAPI {
   // RendererAPI
   // -------------------------------------------------------------------------
 
+  /** Keep the running render's terrains and models on the GPU (null = release them). */
+  private pinGeometry(scene: Scene | null): void {
+    this.rt.terrains.pin(scene ? terrainHeights(scene) : []);
+    this.rt.meshes.pin(scene ? sceneMeshes(scene) : []);
+  }
+
   start(scene: Scene, options: StartOptions = {}): void {
     if (!this._supported) {
       this.paintUnsupported(scene);
@@ -172,7 +182,7 @@ export class WebGLRenderer implements RendererAPI {
     const quality = mainQuality(scene.render);
     const region = keepImage ? regionToPixels(options.region, width, height) : { x: 0, y: 0, w: width, h: height };
     const passes = planPasses(quality.mosaic, quality.samples);
-    this.rt.terrains.pin(terrainHeights(scene));
+    this.pinGeometry(scene);
     this.job = {
       scene,
       width,
@@ -213,7 +223,7 @@ export class WebGLRenderer implements RendererAPI {
       job.state = 'running';
       job.runningSince = performance.now();
     } else return;
-    this.rt.terrains.pin(terrainHeights(job.scene));
+    this.pinGeometry(job.scene);
     this.emit(true);
     this.schedule();
   }
@@ -223,13 +233,13 @@ export class WebGLRenderer implements RendererAPI {
     if (!job || job.state !== 'running') return;
     job.elapsedMs += performance.now() - job.runningSince;
     job.state = 'paused';
-    this.rt.terrains.pin([]);
+    this.pinGeometry(null);
     this.emit(true);
   }
 
   clear(): void {
     this.job = null;
-    this.rt.terrains.pin([]);
+    this.pinGeometry(null);
     this.hasImage = false;
     this.outputCtx?.clearRect(0, 0, this.outputCanvas.width, this.outputCanvas.height);
     if (this.accum && !this.rt.lost) this.rt.clearTarget(this.accum);
@@ -331,7 +341,7 @@ export class WebGLRenderer implements RendererAPI {
       }
     }
     if (!job.keepImage && this.accum) this.rt.clearTarget(this.accum);
-    this.rt.terrains.pin(terrainHeights(job.scene));
+    this.pinGeometry(job.scene);
     this.mainScene.update(job.scene);
     job.uniforms = {
       cam: cameraUniforms(job.scene.camera, w, h),
@@ -379,7 +389,7 @@ export class WebGLRenderer implements RendererAPI {
     if (job.passIndex >= job.passes.length) {
       job.elapsedMs += performance.now() - job.runningSince;
       job.state = 'done';
-      this.rt.terrains.pin([]);
+      this.pinGeometry(null);
       this.emit(true);
     } else this.emit(false);
   }
@@ -478,7 +488,7 @@ export class WebGLRenderer implements RendererAPI {
     }
     const skyOnly = !!options.skyOnly;
     this.previewScene.update(scene, skyOnly);
-    if (this.previewScene.terrainUnavailable && this.job?.state === 'running') {
+    if (this.previewScene.geometryUnavailable && this.job?.state === 'running') {
       // All layers may be pinned by the main job. Retry after it advances or
       // finishes instead of publishing and caching an incomplete sky-only image.
       this.queue.push(req);
@@ -524,7 +534,7 @@ export class WebGLRenderer implements RendererAPI {
       const accum = this.previewAccum;
       if (!accum) break;
       this.previewScene.update(job.scene, job.skyOnly);
-      if (this.previewScene.terrainUnavailable && this.job?.state === 'running') {
+      if (this.previewScene.geometryUnavailable && this.job?.state === 'running') {
         this.queue.push(job.req);
         this.previewJob = null;
         break;
@@ -631,8 +641,8 @@ export class WebGLRenderer implements RendererAPI {
 
   private onContextRestored = (): void => {
     this.rt.init();
-    this.mainScene = new SceneGPU(this.rt.gl, this.rt.terrains);
-    this.previewScene = new SceneGPU(this.rt.gl, this.rt.terrains);
+    this.mainScene = new SceneGPU(this.rt.gl, this.rt.terrains, this.rt.meshes);
+    this.previewScene = new SceneGPU(this.rt.gl, this.rt.terrains, this.rt.meshes);
     this.accum = null;
     this.scratch = null;
     this.edges = null;

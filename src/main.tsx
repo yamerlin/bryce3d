@@ -7,7 +7,8 @@ import { getRenderer } from './render';
 import './styles/app.css';
 import './ui/kit/kit.css';
 
-bootScene();
+// Waits only when the autosaved scene has imported models to fetch from IndexedDB.
+await bootScene();
 
 // Apply the saved skin before the first paint (App keeps it in sync afterwards).
 document.body.classList.add(`skin-${useStore.getState().ui.skin}`);

@@ -63,6 +63,7 @@ export type LightType = 'radialLight' | 'spotLight' | 'squareSpotLight' | 'paral
  * - stone: a lumpy rock: noise-displaced sphere filling roughly [-1, 1]^3 (StoneParams).
  * - tree:  a stylized tree filling [-1, 1]^3: trunk from y = -1 up the middle,
  *          foliage crown in the upper part (TreeParams).
+ * - mesh:  an imported triangle model fitted to [-1, 1]^3 (MeshData).
  */
 export type ObjectType =
   | PrimitiveType
@@ -71,6 +72,7 @@ export type ObjectType =
   | 'lattice'
   | 'stone'
   | 'tree'
+  | 'mesh'
   | LightType;
 
 export interface Transform {
@@ -157,6 +159,25 @@ export interface TerrainData {
   clipHigh?: number;
 }
 
+/**
+ * An imported model. Copies of an object share the same MeshData: like terrain heights it is
+ * immutable and compared by identity (GPU and editor caches, saved files).
+ */
+export interface MeshData {
+  /** xyz per vertex, fitted to the canonical cube on every axis. */
+  positions: Float32Array;
+  /** One packed object-space normal per vertex (mesh/octNormal.ts). */
+  normals: Uint32Array;
+  /** Three vertex indices per triangle. */
+  indices: Uint32Array;
+  /** Watertight and consistently wound: it has an inside, so glass refracts through it. */
+  closed: boolean;
+  /** The model's own proportions: relative half-extents, largest = 1. */
+  proportions: Vec3;
+  /** File name it was imported from. */
+  source?: string;
+}
+
 export interface SceneObject {
   id: string;
   name: string;
@@ -176,6 +197,8 @@ export interface SceneObject {
   light?: LightParams;
   /** Present for 'terrain' and 'lattice'. */
   terrain?: TerrainData;
+  /** Present for 'mesh'. */
+  mesh?: MeshData;
 }
 
 // ---------------------------------------------------------------------------

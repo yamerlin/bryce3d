@@ -41,6 +41,7 @@ export function ShareDialog() {
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const link = useMemo(() => encodeShareLink(scene, { terrainDetail: detail }), [scene, detail]);
   const stats = useMemo(() => terrainShareStats(scene), [scene]);
+  const models = scene.objects.filter((o) => o.type === 'mesh').length;
   const close = () => useStore.getState().closeDialog();
 
   useEffect(() => {
@@ -101,6 +102,11 @@ export function ShareDialog() {
             {kb < 10 ? kb.toFixed(1) : Math.round(kb)} KB · {link.length.toLocaleString()} characters
           </span>
         </div>
+        {models > 0 && (
+          <p className="share__warn">
+            Imported 3D models are too big for a link: {models === 1 ? '1 object is' : `${models} objects are`} left out. Share the scene file instead (File › Save).
+          </p>
+        )}
         {level === 'warn' && <p className="share__warn">This link is fairly long. Browsers open it fine, but some chat apps and mail clients may cut it off.</p>}
         {level === 'danger' && (
           <p className="share__warn is-danger">

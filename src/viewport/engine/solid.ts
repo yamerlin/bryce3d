@@ -5,6 +5,7 @@
 import {
   BackSide,
   BoxGeometry,
+  BufferAttribute,
   BufferGeometry,
   CircleGeometry,
   Color,
@@ -24,7 +25,8 @@ import {
   Uint32BufferAttribute,
 } from 'three';
 import { clamp, lerp, rgbToLinear, smoothstep, v3 } from '@/core/math';
-import type { Material, RGB, SceneObject, Sky, TerrainData, Vec3 } from '@/core/types';
+import { decodeNormal } from '@/mesh/octNormal';
+import type { Material, MeshData, RGB, SceneObject, Sky, TerrainData, Vec3 } from '@/core/types';
 import { terrainGridMesh } from '../terrainShapes';
 import { stoneRadius, treeLayout } from '../wireShapes';
 
@@ -124,6 +126,17 @@ export function primitiveSolid(o: SceneObject): { key: string; build: () => Buff
     default:
       return null;
   }
+}
+
+/** An imported model at full detail. */
+export function meshSolidGeometry(m: MeshData): BufferGeometry {
+  const normals = new Float32Array(m.normals.length * 3);
+  for (let i = 0; i < m.normals.length; i++) normals.set(decodeNormal(m.normals[i]), i * 3);
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(m.positions, 3));
+  g.setAttribute('normal', new BufferAttribute(normals, 3));
+  g.setIndex(new BufferAttribute(m.indices, 1));
+  return g;
 }
 
 /** Tree stand-in: tapered trunk and a crown shaped by the crown type. */

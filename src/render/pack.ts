@@ -15,6 +15,7 @@ import type {
   LightType,
   Material,
   MaterialChannel,
+  MeshData,
   RGB,
   Scene,
   SceneObject,
@@ -57,6 +58,14 @@ export interface TerrainSlot {
 
 export type TerrainResolver = (terrain: TerrainData) => TerrainSlot | null;
 
+/** First node and first triangle texel of a model in the mesh texture (resolved by the mesh cache). */
+export interface MeshSlot {
+  nodes: number;
+  triangles: number;
+}
+
+export type MeshResolver = (mesh: MeshData) => MeshSlot | null;
+
 export interface PackedScene {
   objects: Float32Array;
   objectCount: number;
@@ -70,6 +79,7 @@ export interface PackedScene {
 }
 
 export interface PackOptions {
+  resolveMesh?: MeshResolver;
   skyOnly?: boolean;
 }
 
@@ -271,16 +281,20 @@ function packObject(
   matRow: number,
   material: Material,
   resolveTerrain: TerrainResolver,
+  resolveMesh?: MeshResolver,
 ): boolean {
   const type = o.type;
   const typeId = TYPE_ID[type as keyof typeof TYPE_ID];
   if (!typeId) return false;
   const transparency = finite(material.transparency, 0);
-  const volume = type === 'cloud' || (material.mode === 'volume' && !isInfinitePlane(type));
+  // A triangle model has no cheap inside test: volume materials shade its surface instead.
+  const volume = type === 'cloud' || (material.mode === 'volume' && !isInfinitePlane(type) && type !== 'mesh');
   let flags = 0;
   if (volume) flags |= OBJ_FLAG.VOLUME;
   if (!volume && transparency > 0) flags |= OBJ_FLAG.TRANSPARENT;
   if (type === 'disc' || type === 'square') flags |= OBJ_FLAG.FLAT;
+  // Open models are thin sheets: light passes straight through, without refraction.
+  if (type === 'mesh' && !o.mesh?.closed) flags |= OBJ_FLAG.FLAT;
 
   if (isInfinitePlane(type)) {
     const y = finite(o.transform?.position?.[1], 0);
@@ -341,6 +355,12 @@ function packObject(
         [slot.layer, slot.uvScale, slot.uvBias, 0],
         [lo, hi, Math.min(slot.maxHeight, hi), slot.resolution],
       );
+      return true;
+    }
+    case 'mesh': {
+      const slot = o.mesh && resolveMesh ? resolveMesh(o.mesh) : null;
+      if (!slot) return false;
+      writeObjectRow(out, row, header, tr.bounds, tr.inverse, [slot.nodes, slot.triangles, 0, 0]);
       return true;
     }
     default:
@@ -450,7 +470,7 @@ export function packScene(scene: Scene, resolveTerrain: TerrainResolver, options
       materialRows.set(material, matRow);
       materialList.push(packMaterial(material));
     }
-    if (packObject(objects, objectCount, o, matRow, material, resolveTerrain)) {
+    if (packObject(objects, objectCount, o, matRow, material, resolveTerrain, options.resolveMesh)) {
       const flags = objects[objectCount * OBJ_TEXELS * 4 + OBJ.HEADER * 4 + 2];
       if (flags & OBJ_FLAG.VOLUME) hasVolumes = true;
       objectCount++;

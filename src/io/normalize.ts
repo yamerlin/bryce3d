@@ -15,6 +15,7 @@ import type {
   LightParams,
   Material,
   MaterialChannel,
+  MeshData,
   ObjectType,
   RenderSettings,
   RGB,
@@ -28,6 +29,7 @@ import type {
   Vec3,
 } from '@/core/types';
 import { defaultMaterialFor } from '@/materials/defaults';
+import { normalizeMesh } from '@/mesh/build';
 import { defaultSky } from '@/sky/defaults';
 import { createTerrainData, heightsFromRecipe, resampleHeights } from '@/terrain';
 
@@ -35,7 +37,7 @@ export const NOT_A_SCENE = 'This file is not a Bryce 3D Web scene.';
 
 const OBJECT_TYPES: readonly ObjectType[] = [
   'sphere', 'cube', 'cylinder', 'cone', 'torus', 'pyramid', 'disc', 'square',
-  'water', 'ground', 'cloud', 'terrain', 'lattice', 'stone', 'tree',
+  'water', 'ground', 'cloud', 'terrain', 'lattice', 'stone', 'tree', 'mesh',
   'radialLight', 'spotLight', 'squareSpotLight', 'parallelLight',
 ];
 const TEXTURE_TYPES = ['fbm', 'ridged', 'turbulence', 'voronoi', 'marble', 'strata', 'spots', 'granite', 'waves', 'checker', 'grid'] as const;
@@ -334,13 +336,18 @@ export function normalizeTerrain(raw: unknown, seedHint: number, warn: (w: strin
   return out;
 }
 
-function normalizeObject(raw: unknown, index: number, usedIds: Set<string>, warn: (w: string) => void): SceneObject | null {
+function normalizeObject(raw: unknown, index: number, usedIds: Set<string>, meshOf: (raw: unknown) => MeshData | null, warn: (w: string) => void): SceneObject | null {
   if (!isObj(raw)) return null;
   if (typeof raw.type !== 'string' || !(OBJECT_TYPES as readonly string[]).includes(raw.type)) {
     warn(`Skipped an object of unknown type${typeof raw.type === 'string' ? ` "${raw.type.slice(0, 30)}"` : ''}.`);
     return null;
   }
   const type = raw.type as ObjectType;
+  const mesh = type === 'mesh' ? meshOf(raw.mesh) : null;
+  if (type === 'mesh' && !mesh) {
+    warn(`The geometry of a 3D model ("${str(raw.name, 'unnamed', 40)}") is missing or damaged; it was left out.`);
+    return null;
+  }
   let id = typeof raw.id === 'string' && raw.id.length > 0 && raw.id.length <= 64 ? raw.id : '';
   if (!id || usedIds.has(id)) id = newId();
   usedIds.add(id);
@@ -369,6 +376,7 @@ function normalizeObject(raw: unknown, index: number, usedIds: Set<string>, warn
   }
   if (isLight(type)) o.light = normalizeLight(raw.light, type);
   if (isTerrainLike(type)) o.terrain = normalizeTerrain(raw.terrain, seed, warn);
+  if (mesh) o.mesh = mesh;
   return o;
 }
 
@@ -393,8 +401,17 @@ export function normalizeSceneReport(raw: unknown): NormalizeReport {
   if (src.objects.length > MAX_OBJECTS) warn(`Only the first ${MAX_OBJECTS} objects were loaded.`);
   const used = new Set<string>();
   const objects: SceneObject[] = [];
+  // Files list each model once ("models") and objects refer to it by number; copies keep sharing it.
+  const models: unknown[] = Array.isArray(src.models) ? src.models : [];
+  const meshes = new Map<unknown, MeshData | null>();
+  const meshOf = (m: unknown): MeshData | null => {
+    const data = isObj(m) && typeof m.ref === 'number' ? models[m.ref] : m;
+    let mesh = meshes.get(data);
+    if (mesh === undefined) meshes.set(data, (mesh = normalizeMesh(data)));
+    return mesh;
+  };
   src.objects.slice(0, MAX_OBJECTS).forEach((o, i) => {
-    const obj = normalizeObject(o, i, used, warn);
+    const obj = normalizeObject(o, i, used, meshOf, warn);
     if (obj) objects.push(obj);
   });
   const scene: Scene = {

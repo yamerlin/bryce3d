@@ -124,10 +124,13 @@ vec3 tracePath(vec3 ro, vec3 rd) {
     vec3 ng = h.n;
     bool front = dot(r.d, ng) < 0.0;
     vec3 nf = front ? ng : -ng;
+    vec3 ns = front ? h.sn : -h.sn;
+    // A smooth normal can lean away from the viewer at a silhouette: keep it facing the ray.
+    if (type == T_MESH && dot(ns, r.d) > -0.02) ns = normalize(ns - r.d * (dot(ns, r.d) + 0.02));
     vec3 po = toObjectPoint(h.obj, p);
     mat3 M3 = objectRotScale(h.obj);
     float footprint = (r.travel + h.t) * PIXEL_ANGLE;
-    Surface s = evalMaterial(m, p, po, nf, M3, size, footprint);
+    Surface s = evalMaterial(m, p, po, ns, M3, size, footprint);
     if (type == T_TREE && h.part == 1) {
       treeTrunk(h.obj, s, po);
       s.n = nf;

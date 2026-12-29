@@ -3,6 +3,8 @@ import { useStore } from '@/core/store';
 import type { Scene } from '@/core/types';
 import { getRenderer } from '@/render';
 import { markClean } from './dirty';
+import { importModel } from './importModel';
+import { isModelFile } from '@/mesh/modelFile';
 import { deserializeScene, deserializeSceneReport, serializeScene } from './serialize';
 
 function download(blob: Blob, filename: string) {
@@ -76,7 +78,7 @@ const CARD_STYLE =
 let dropInstalled = false;
 
 /**
- * Open .bryce.json files dropped anywhere on the window. Other drops are left to the
+ * Open .bryce.json files and import .obj / .fbx models dropped anywhere on the window. Other drops are left to the
  * element that handles them (e.g. a lab's picture well); stray file drops never navigate
  * the page away from the user's scene.
  */
@@ -100,10 +102,10 @@ export function installDropOpen(): () => void {
     const card = document.createElement('div');
     card.setAttribute('style', CARD_STYLE);
     const title = document.createElement('strong');
-    title.textContent = 'Drop to open the scene';
+    title.textContent = 'Drop to open or import';
     title.style.fontSize = '16px';
     const sub = document.createElement('span');
-    sub.textContent = '.bryce.json files open as an undoable step';
+    sub.textContent = '.bryce.json scenes, .obj and .fbx models (undoable)';
     sub.style.cssText = 'font-size:12px;color:#5b5e66';
     card.append(title, sub);
     overlay.append(card);
@@ -133,8 +135,13 @@ export function installDropOpen(): () => void {
     const files = Array.from(e.dataTransfer?.files ?? []);
     const file = files.find((f) => /\.json$/i.test(f.name) || f.type === 'application/json');
     const s = useStore.getState();
+    const models = files.filter((f) => isModelFile(f.name));
+    if (!file && models.length) {
+      for (const f of models) await importModel(f);
+      return;
+    }
     if (!file) {
-      s.showStatus('Drop a .bryce.json scene file to open it.');
+      s.showStatus('Drop a .bryce.json scene, or an .obj / .fbx model.');
       return;
     }
     try {

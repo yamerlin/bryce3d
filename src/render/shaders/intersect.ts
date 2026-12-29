@@ -486,13 +486,16 @@ struct Hit {
   float t;
   int obj;
   vec3 n;
+  // Shading normal: n, except on models with smooth normals.
+  vec3 sn;
   int part;
 };
 
 // Surface intersection with object row i (volumes are skipped). n is the world normal.
-bool hitObject(int i, vec3 ro, vec3 rd, float tmax, bool shadow, out float t, out vec3 n, out int part) {
+bool hitObject(int i, vec3 ro, vec3 rd, float tmax, bool shadow, out float t, out vec3 n, out vec3 sn, out int part) {
   t = INF;
   n = vec3(0.0, 1.0, 0.0);
+  sn = n;
   part = 0;
   vec4 hdr = objFetch(i, OBJ_HEADER);
   int type = int(hdr.x);
@@ -522,6 +525,7 @@ bool hitObject(int i, vec3 ro, vec3 rd, float tmax, bool shadow, out float t, ou
   vec3 o = vec3(dot(r0.xyz, ro) + r0.w, dot(r1.xyz, ro) + r1.w, dot(r2.xyz, ro) + r2.w);
   vec3 d = vec3(dot(r0.xyz, rd), dot(r1.xyz, rd), dot(r2.xyz, rd));
   vec3 no = vec3(0.0, 1.0, 0.0);
+  vec3 so = no;
   float tt = INF;
   if (type == T_SPHERE || type == T_LIGHTBALL) tt = hitSphere(o, d, 0.0, tmax, no);
   else if (type == T_CUBE) tt = hitBox(o, d, 0.0, tmax, no);
@@ -534,10 +538,11 @@ bool hitObject(int i, vec3 ro, vec3 rd, float tmax, bool shadow, out float t, ou
     tt = hitTerrain(o, d, 0.0, tmax, objFetch(i, OBJ_P0), objFetch(i, OBJ_P1), type == T_LATTICE, no);
   } else if (type == T_TORUS || type == T_STONE || type == T_TREE) {
     tt = hitSDF(type, o, d, 0.0, tmax, objFetch(i, OBJ_P0), objFetch(i, OBJ_P1), Q_SDF_STEPS, no, part);
-  }
+  } else if (type == T_MESH) tt = hitMesh(o, d, 0.0, tmax, objFetch(i, OBJ_P0), shadow, no, so);
   if (tt >= tmax) return false;
   t = tt;
   n = normalize(no.x * r0.xyz + no.y * r1.xyz + no.z * r2.xyz);
+  sn = type == T_MESH ? normalize(so.x * r0.xyz + so.y * r1.xyz + so.z * r2.xyz) : n;
   return true;
 }
 
@@ -548,13 +553,15 @@ Hit sceneQuery(vec3 ro, vec3 rd, float tmax, bool shadow, out vec3 att) {
   h.t = tmax;
   h.obj = -1;
   h.n = vec3(0.0, 1.0, 0.0);
+  h.sn = h.n;
   h.part = 0;
   att = vec3(1.0);
   for (int i = 0; i < min(uObjectCount, MAX_OBJECT_ROWS); i++) {
     float t;
     vec3 n;
+    vec3 sn;
     int part;
-    if (!hitObject(i, ro, rd, h.t, shadow, t, n, part)) continue;
+    if (!hitObject(i, ro, rd, h.t, shadow, t, n, sn, part)) continue;
     if (shadow) {
       vec4 hdr = objFetch(i, OBJ_HEADER);
       if ((int(hdr.z) & FLAG_TRANSPARENT) == 0) {
@@ -571,6 +578,7 @@ Hit sceneQuery(vec3 ro, vec3 rd, float tmax, bool shadow, out vec3 att) {
       h.t = t;
       h.obj = i;
       h.n = n;
+      h.sn = sn;
       h.part = part;
     }
   }

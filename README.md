@@ -24,6 +24,9 @@ modeled on Bryce 4/5. No install, no backend, no account.
   ...) driven by up to three procedural texture components, plus a library of preset materials.
 - **Terrain Editor**: generators (fractal, canyons, mesas, volcanoes, dunes, craters, erosion, ...), a height
   brush, filter curves, picture import and a live 3D preview.
+- **3D model import** (`.obj`, `.fbx`): **File → Import 3D Model** or drag and drop. Models are ray traced like any
+  other object, with Bryce materials, shadows, reflections and refraction. Up to 500,000 triangles each; the file's own
+  materials, textures and animations are not imported.
 - **Nano Preview**, camera crosses and trackball, memory dots, camera / director / orthographic views.
 - **Libraries** of objects, materials, skies and sample scenes with rendered thumbnails.
 - **Save / open** scenes as `.bryce.json`, **share links** that encode the scene in the URL, **PNG export**,
@@ -84,6 +87,7 @@ src/viewport  three.js working window (wireframes, selection, handles, views)
 src/ui        palettes, controls, icons, menus, dialogs, shortcuts
 src/labs      Materials Lab, Terrain Editor, Sky Lab
 src/terrain   heightfield generators and operations
+src/mesh      imported models: file reading, welding, normals, editor stand-ins
 src/materials material presets and defaults
 src/sky       sky presets and defaults
 src/scenes    startup scene, sample scenes, object library

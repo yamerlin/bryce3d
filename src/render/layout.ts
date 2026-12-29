@@ -51,6 +51,7 @@ export const TYPE_ID = {
   stone: 14,
   tree: 15,
   lightBall: 16,
+  mesh: 17,
 } as const;
 
 /** Material record. Colors are linear RGB; value channels are normalized to 0..1. */

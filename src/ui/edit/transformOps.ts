@@ -26,6 +26,20 @@ export function shapeYFactor(o: SceneObject): number {
   return 1;
 }
 
+/** Exact bounds of a model's vertices under the column-major matrix e. */
+function meshBounds(p: Float32Array, e: number[]): { min: Vec3; max: Vec3 } {
+  const min: Vec3 = [Infinity, Infinity, Infinity];
+  const max: Vec3 = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < p.length; i += 3) {
+    for (let k = 0; k < 3; k++) {
+      const v = e[k] * p[i] + e[4 + k] * p[i + 1] + e[8 + k] * p[i + 2] + e[12 + k];
+      if (v < min[k]) min[k] = v;
+      if (v > max[k]) max[k] = v;
+    }
+  }
+  return { min, max };
+}
+
 /**
  * World-space axis-aligned bounds of an object's actual shape (exact for spheres/ellipsoids,
  * cylinders, discs, tori, cones and pyramids; the rotated box for everything else).
@@ -40,6 +54,7 @@ export function worldBounds(o: SceneObject): { min: Vec3; max: Vec3 } {
   }
   // Column-major: local X axis = e[0..2], Y = e[4..6], Z = e[8..10] (scale included).
   const e = objectMatrix(t).elements;
+  if (o.type === 'mesh' && o.mesh) return meshBounds(o.mesh.positions, e);
   const min: Vec3 = [0, 0, 0];
   const max: Vec3 = [0, 0, 0];
   for (let i = 0; i < 3; i++) {

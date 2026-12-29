@@ -2,6 +2,7 @@
 import { LIGHT_TEXELS, MAT_TEXELS, MAX_LIGHTS, MAX_MATERIALS, MAX_OBJECT_ROWS, OBJ_TEXELS } from '../layout';
 import { packScene, type PackedScene } from '../pack';
 import type { Scene } from '@/core/types';
+import type { MeshCache } from './MeshCache';
 import type { TerrainCache } from './TerrainCache';
 
 function dataTexture(gl: WebGL2RenderingContext, width: number, height: number): WebGLTexture | null {
@@ -23,7 +24,8 @@ export class SceneGPU {
   lightCount = 0;
   hasVolumes = false;
   dropped = 0;
-  terrainUnavailable = false;
+  /** A terrain or model found no room on the GPU. */
+  geometryUnavailable = false;
   private lastScene: Scene | null = null;
   private lastSkyOnly = false;
   private lastVersion = -1;
@@ -31,32 +33,45 @@ export class SceneGPU {
   constructor(
     private gl: WebGL2RenderingContext,
     private terrains: TerrainCache,
+    private meshes: MeshCache,
   ) {
     this.objects = dataTexture(gl, OBJ_TEXELS, MAX_OBJECT_ROWS);
     this.materials = dataTexture(gl, MAT_TEXELS, MAX_MATERIALS);
     this.lights = dataTexture(gl, LIGHT_TEXELS, MAX_LIGHTS);
   }
 
+  private get version(): number {
+    return this.terrains.version + this.meshes.version;
+  }
+
   /** Re-pack and upload unless this exact scene is already resident. */
   update(scene: Scene, skyOnly = false): void {
-    if (scene === this.lastScene && skyOnly === this.lastSkyOnly && this.terrains.version === this.lastVersion) return;
+    if (scene === this.lastScene && skyOnly === this.lastSkyOnly && this.version === this.lastVersion) return;
     this.terrains.beginPack();
-    const before = this.terrains.version;
+    this.meshes.beginPack();
+    const before = this.version;
     const pack = () => {
-      this.terrainUnavailable = false;
+      this.geometryUnavailable = false;
       return packScene(scene, (terrain) => {
         const slot = this.terrains.resolve(terrain);
-        if (!slot) this.terrainUnavailable = true;
+        if (!slot) this.geometryUnavailable = true;
         return slot;
-      }, { skyOnly });
+      }, {
+        skyOnly,
+        resolveMesh: (mesh) => {
+          const slot = this.meshes.resolve(mesh);
+          if (!slot) this.geometryUnavailable = true;
+          return slot;
+        },
+      });
     };
     let packed = pack();
-    // Uploading a larger terrain may have reallocated the array: slots packed earlier moved.
-    if (this.terrains.version !== before) packed = pack();
+    // Uploading a larger terrain or model may have reallocated the array: slots packed earlier moved.
+    if (this.version !== before) packed = pack();
     this.upload(packed);
     this.lastScene = scene;
     this.lastSkyOnly = skyOnly;
-    this.lastVersion = this.terrains.version;
+    this.lastVersion = this.version;
   }
 
   private upload(p: PackedScene): void {

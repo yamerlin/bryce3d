@@ -17,6 +17,7 @@ const GROUP_ICONS: Record<string, IconKind> = {
   primitives: 'sphere',
   stones: 'stone',
   trees: 'tree',
+  models: 'mesh',
   lights: 'radialLight',
 };
 

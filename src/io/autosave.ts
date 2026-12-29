@@ -2,12 +2,14 @@
  * Autosave of the current scene to localStorage: debounced (with a max wait so long edits
  * still save), skipped when nothing changed, flushed when the page is hidden, and
  * size-guarded: the lossless format is tried first, then a compact one, then it pauses
- * with a message instead of failing silently.
+ * with a message instead of failing silently. Imported models go to IndexedDB (modelStore.ts);
+ * the scene text only names them.
  */
 import { compressToUTF16, decompressFromUTF16 } from 'lz-string';
 import { useStore } from '@/core/store';
-import type { Scene } from '@/core/types';
-import { deserializeScene, normalizeScene, serializeScene } from './serialize';
+import type { MeshData, Scene } from '@/core/types';
+import { modelKey, storeModels } from './modelStore';
+import { deserializeSceneReport, normalizeScene, serializeScene } from './serialize';
 import { packScene, unpackScene } from './shareCodec';
 
 const KEY = 'bryce3d-web:autosave';
@@ -17,7 +19,19 @@ const COMPACT_PREFIX = 'lz1:';
 const DEBOUNCE_MS = 800;
 const MAX_WAIT_MS = 4000;
 
-export function loadAutosave(): Scene | null {
+/** Keys of the models the autosaved scene needs (see modelStore.loadModels). */
+export function autosaveModelKeys(): string[] {
+  try {
+    const text = localStorage.getItem(KEY);
+    if (!text || !text.includes('"models":')) return [];
+    const doc = JSON.parse(text) as { models?: { key?: unknown }[] };
+    return (Array.isArray(doc.models) ? doc.models : []).map((m) => m?.key).filter((k): k is string => typeof k === 'string');
+  } catch {
+    return [];
+  }
+}
+
+export function loadAutosave(models?: Map<string, MeshData>): Scene | null {
   try {
     const text = localStorage.getItem(KEY);
     if (!text) return null;
@@ -25,7 +39,7 @@ export function loadAutosave(): Scene | null {
       const json = decompressFromUTF16(text.slice(COMPACT_PREFIX.length));
       return json ? normalizeScene(unpackScene(JSON.parse(json))) : null;
     }
-    return deserializeScene(text);
+    return deserializeSceneReport(text, models).scene;
   } catch {
     return null;
   }
@@ -41,9 +55,11 @@ export function clearAutosave(): void {
 
 /** Store a scene, falling back to the compact encoding when the full one is too large. */
 export function writeAutosave(scene: Scene): boolean {
+  const hasModels = scene.objects.some((o) => o.mesh);
   const encodings = [
-    () => serializeScene(scene, { heights: 'u16' }),
-    () => COMPACT_PREFIX + compressToUTF16(JSON.stringify(packScene(scene, { terrainDetail: 1024 }))),
+    () => serializeScene(scene, { heights: 'u16', modelKey }),
+    // The compact form cannot hold models: pausing with a message beats dropping them silently.
+    ...(hasModels ? [] : [() => COMPACT_PREFIX + compressToUTF16(JSON.stringify(packScene(scene, { terrainDetail: 1024 })))]),
   ];
   for (const encode of encodings) {
     try {
@@ -72,6 +88,9 @@ export function flushAutosave(): void {
   const scene = pending;
   pending = null;
   if (!scene || scene === lastSaved) return;
+  void storeModels(scene.objects.flatMap((o) => (o.mesh ? [o.mesh] : []))).then((ok) => {
+    if (!ok) useStore.getState().showStatus('Autosave cannot store the 3D models in this browser. Use File > Save.');
+  });
   if (writeAutosave(scene)) {
     lastSaved = scene;
     warned = false;

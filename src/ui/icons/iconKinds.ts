@@ -67,7 +67,7 @@ export type IconKind =
 /** All kinds, for tests and the icon gallery. */
 export const ALL_ICON_KINDS: IconKind[] = [
   'sphere', 'cube', 'cylinder', 'cone', 'torus', 'pyramid', 'disc', 'square',
-  'water', 'ground', 'cloud', 'terrain', 'lattice', 'stone', 'tree',
+  'water', 'ground', 'cloud', 'terrain', 'lattice', 'stone', 'tree', 'mesh',
   'radialLight', 'spotLight', 'squareSpotLight', 'parallelLight',
   'tallCylinder', 'flatSphere', 'tallCube', 'flatCube',
   'materials', 'editTerrain', 'editObject', 'resize', 'rotate', 'reposition', 'align', 'randomize',
