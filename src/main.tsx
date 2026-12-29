@@ -4,8 +4,12 @@ import { App } from './App';
 import { useStore } from './core/store';
 import { bootScene } from './io/boot';
 import { getRenderer } from './render';
+import { paintSplash } from './ui/splashArt';
 import './styles/app.css';
 import './ui/kit/kit.css';
+
+const art = document.querySelector<HTMLCanvasElement>('#splash canvas');
+if (art) paintSplash(art);
 
 // Waits only when the autosaved scene has imported models to fetch from IndexedDB.
 await bootScene();

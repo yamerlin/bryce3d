@@ -96,9 +96,9 @@ export function App() {
       </ErrorBoundary>
       <DialogHost />
       <Splash
-        onDone={(shown) => {
+        onDone={(first) => {
           setReady(true);
-          setIntro(shown);
+          setIntro(first);
         }}
       />
       <SmallScreenNotice />

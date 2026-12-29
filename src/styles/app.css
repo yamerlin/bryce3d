@@ -1,4 +1,4 @@
-/* App base, desktop layout, menu bar, splash and the small-screen notice. */
+/* App base, desktop layout, menu bar and the small-screen notice (the loading screen is in index.html). */
 @import './skins.css';
 @import './palettes.css';
 @import './dialogs.css';
@@ -112,59 +112,6 @@ img { -webkit-user-drag: none; }
   transition: opacity 0.2s ease;
 }
 
-/* --- Splash ------------------------------------------------------------------ */
-.splash {
-  position: fixed;
-  inset: 0;
-  z-index: 10000;
-  display: grid;
-  place-items: center;
-  background: #07080c;
-  cursor: pointer;
-  transition: opacity 0.45s ease;
-}
-.splash.is-leaving { opacity: 0; pointer-events: none; }
-.splash__card {
-  position: relative;
-  width: min(640px, 86vw);
-  aspect-ratio: 16 / 10;
-  border-radius: 10px;
-  overflow: hidden;
-  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.08);
-  animation: splash-rise 0.6s cubic-bezier(0.2, 1, 0.4, 1);
-}
-.splash__canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.splash__title {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 15%;
-  text-align: center;
-  font-family: Georgia, 'Times New Roman', serif;
-  font-size: clamp(38px, 8.5vw, 74px);
-  font-weight: 700;
-  letter-spacing: 0.01em;
-  line-height: 1;
-  color: transparent;
-  background: linear-gradient(180deg, #ffffff 0%, #dfe6f5 40%, #8592ad 55%, #f1f4fb 75%, #b9c3d9 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  filter: drop-shadow(0 3px 0 rgba(10, 14, 30, 0.6)) drop-shadow(0 8px 18px rgba(0, 0, 0, 0.55));
-}
-.splash__title small { display: block; margin-top: 8px; font-size: 0.32em; letter-spacing: 0.42em; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-weight: 600; }
-.splash__credit {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 5%;
-  text-align: center;
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  color: rgba(255, 255, 255, 0.7);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
-}
-@keyframes splash-rise { from { opacity: 0; transform: translateY(14px) scale(0.98); } }
-
 /* --- Small-screen notice --------------------------------------------------------- */
 .smallscreen {
   position: fixed;
@@ -202,7 +149,6 @@ img { -webkit-user-drag: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .menubar { transition: none; }
-  .splash__card { animation: none; }
 }
 
 /* --- Lab loading (first open of a code-split lab) -------------------------------------- */

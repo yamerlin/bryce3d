@@ -54,6 +54,8 @@ let failed = false;
 let pumping = false;
 
 export const iconRenderingFailed = () => failed;
+/** Icons asked for and not drawn yet. */
+export const pendingIcons = () => pending.size;
 export const getIconUrl = (key: string) => cache.get(key);
 
 /** Any cached size of this icon (used while the exact size is still rendering). */

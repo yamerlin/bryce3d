@@ -8,6 +8,7 @@ import { useStore } from '@/core/store';
 import type { CameraState } from '@/core/types';
 import { getRenderer } from '@/render';
 import { TriangleMenu, useHint, type MenuItem } from '@/ui/kit';
+import { markPreviewReady } from '@/ui/startup';
 
 type NanoCamera = 'camera' | 'director' | 'current';
 
@@ -33,7 +34,10 @@ export function NanoPreview() {
     const manual = tick !== lastTick.current;
     lastTick.current = tick;
     const canvas = ref.current;
-    if ((!autoNano && !manual) || !canvas || !supported) return;
+    if ((!autoNano && !manual) || !canvas || !supported) {
+      markPreviewReady(); // nothing to wait for
+      return;
+    }
     let live = true;
     const t = setTimeout(() => {
       setBusy(true);
@@ -41,7 +45,9 @@ export function NanoPreview() {
         .preview(scene, canvas, { width: canvas.width, height: canvas.height, quality, skyOnly: nanoMode === 'sky', camera, key: 'nano' })
         .catch(() => undefined)
         .finally(() => {
-          if (live) setBusy(false);
+          if (!live) return;
+          setBusy(false);
+          markPreviewReady();
         });
     }, 120);
     return () => {

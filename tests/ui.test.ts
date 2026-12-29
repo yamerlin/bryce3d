@@ -18,6 +18,7 @@ import { buildIcon } from '@/ui/icons/iconModels';
 import { ICON_THEMES } from '@/ui/icons/iconTheme';
 import { CREATE_ITEMS } from '@/ui/createItems';
 import { ridgeLine } from '@/ui/splashArt';
+import { progressOf } from '@/ui/startup';
 
 const obj = (type: ObjectType, position: Vec3 = [0, 0, 0], scale: Vec3 = [1, 1, 1], rotation: Vec3 = [0, 0, 0], extra: Partial<SceneObject> = {}): SceneObject =>
   createObject(type, { transform: { position, rotation, scale }, ...extra });
@@ -294,6 +295,15 @@ describe('icons', () => {
         expect(meshes, `${skin}:${kind}`).toBeGreaterThan(0);
       }
     }
+  });
+});
+
+describe('loading screen', () => {
+  it('waits for the icons and the first preview', () => {
+    expect(progressOf(10, 10, false)).toMatchObject({ fraction: 0.3, done: false });
+    expect(progressOf(0, 10, false)).toMatchObject({ fraction: 0.7, toolsReady: true, done: false });
+    expect(progressOf(5, 10, true).done).toBe(false);
+    expect(progressOf(0, 10, true)).toEqual({ fraction: 1, label: 'Ready', toolsReady: true, done: true });
   });
 });
 
